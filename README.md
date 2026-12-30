@@ -64,17 +64,19 @@ To keep using a mounted wallet, replace `-e KEY_JSON` with `-e KEY_PATH=/bundler
 
 #### Publish a version to GHCR
 
-The [release workflow](.github/workflows/ghcr.yml) runs only on manual dispatch. After the workflow reaches the default branch, open **Actions → Publish image to GHCR → Run workflow**. Select the branch to build and enter a version such as `1.2.3` without a leading `v`. A suffix such as `-rc.1` marks a prerelease.
+Releases of this fork start at **`2.0.0`** and follow [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html). In `MAJOR.MINOR.PATCH`, increment the major version for breaking API changes, the minor version for backward-compatible features, and the patch version for backward-compatible fixes.
 
-For `1.2.3`, the run appears as **Release 1.2.3** and performs these steps in order.
+The [release workflow](.github/workflows/ghcr.yml) runs only on manual dispatch. After the workflow reaches the default branch, open **Actions → Publish image to GHCR → Run workflow**. Select the branch to build and enter a version such as `2.0.0` without a leading `v`. Use a version such as `2.0.0-rc.1` for a prerelease.
 
-1. Validate the version and stop if Git tag `v1.2.3` already exists.
-2. Build the selected commit for `linux/amd64` and push only `ghcr.io/ethsign/arseeding:1.2.3`. The workflow leaves `latest` and branch tags unchanged.
-3. Create Git tag `v1.2.3` on the same commit and publish a GitHub Release with the image digest and [automatically generated release notes](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes). The changelog lives in the release, so publishing creates no extra source commit.
+For `2.0.0`, the run appears as **Release 2.0.0** and performs these steps in order.
+
+1. Validate the version and stop if Git tag `v2.0.0` already exists.
+2. Build the selected commit for `linux/amd64` and push only `ghcr.io/ethsign/arseeding:2.0.0`. The workflow leaves `latest` and branch tags unchanged.
+3. Create Git tag `v2.0.0` on the same commit and publish a GitHub Release with the image digest and [automatically generated release notes](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes). The changelog lives in the release, so publishing creates no extra source commit.
 
 The workflow uses `GITHUB_TOKEN`. The build job needs `packages: write` and `contents: read`. The release job needs `contents: write`. If only the release job fails, rerun the failed job to reuse the published image. The separate [Drone pipeline](.drone.yml) also listens for Git tags if enabled.
 
-To run a published version, skip the local build and substitute `ghcr.io/ethsign/arseeding:1.2.3` for `arseeding:local` in the Docker command above.
+To run a published version, skip the local build and substitute `ghcr.io/ethsign/arseeding:2.0.0` for `arseeding:local` in the Docker command above.
 
 Supply the wallet at runtime. If `USE_S3=true`, also supply `S3_ACC_KEY` and `S3_SECRET_KEY` at runtime. The image has no default S3 credentials.
 

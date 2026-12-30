@@ -62,17 +62,19 @@ docker run --rm -p 127.0.0.1:8573:8080 \
 
 #### 手动发布版本到 GHCR
 
-[发布工作流](.github/workflows/ghcr.yml) 仅支持手动触发。工作流进入默认分支后，打开 **Actions → Publish image to GHCR → Run workflow**，选择要构建的分支，输入不带 `v` 前缀的版本号，例如 `1.2.3`。带 `-rc.1` 等后缀的版本会标记为预发布。
+本仓库的发布版本从 **`2.0.0`** 开始，遵循[语义化版本规范（SemVer）](https://semver.org/lang/zh-CN/spec/v2.0.0.html)。版本号采用 `主版本号.次版本号.修订号` 格式。API 出现不兼容变更时递增主版本号，新增向后兼容的功能时递增次版本号，修复问题且保持向后兼容时递增修订号。
 
-输入 `1.2.3` 后，运行名称为 **Release 1.2.3**，工作流依次执行以下步骤。
+[发布工作流](.github/workflows/ghcr.yml) 仅支持手动触发。工作流进入默认分支后，打开 **Actions → Publish image to GHCR → Run workflow**，选择要构建的分支，输入不带 `v` 前缀的版本号，例如 `2.0.0`。预发布版本可填写 `2.0.0-rc.1`。
 
-1. 校验版本号。如果 Git 标签 `v1.2.3` 已存在，在构建前停止。
-2. 基于选定的提交构建 `linux/amd64` 镜像，仅推送 `ghcr.io/ethsign/arseeding:1.2.3`，不更新 `latest` 和分支标签。
-3. 为同一提交创建 Git 标签 `v1.2.3`，发布 GitHub Release，附上镜像摘要和[自动生成的更新日志](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes)。更新日志保存在 Release 页面，不会额外提交代码。
+输入 `2.0.0` 后，运行名称为 **Release 2.0.0**，工作流依次执行以下步骤。
+
+1. 校验版本号。如果 Git 标签 `v2.0.0` 已存在，在构建前停止。
+2. 基于选定的提交构建 `linux/amd64` 镜像，仅推送 `ghcr.io/ethsign/arseeding:2.0.0`，不更新 `latest` 和分支标签。
+3. 为同一提交创建 Git 标签 `v2.0.0`，发布 GitHub Release，附上镜像摘要和[自动生成的更新日志](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes)。更新日志保存在 Release 页面，不会额外提交代码。
 
 工作流使用 `GITHUB_TOKEN`。构建任务需要 `packages: write` 和 `contents: read` 权限，发布任务需要 `contents: write` 权限。如果仅发布任务失败，可单独重跑失败任务，复用已推送的镜像。仓库独立的 [Drone 流水线](.drone.yml) 若已启用，也会监听 Git 标签事件。
 
-要运行已发布的版本，跳过本地构建，将上方 Docker 命令中的 `arseeding:local` 替换为 `ghcr.io/ethsign/arseeding:1.2.3`。
+要运行已发布的版本，跳过本地构建，将上方 Docker 命令中的 `arseeding:local` 替换为 `ghcr.io/ethsign/arseeding:2.0.0`。
 
 请在运行时提供钱包。镜像中没有默认 S3 凭据，启用 `USE_S3=true` 时还需在运行时提供 `S3_ACC_KEY` 和 `S3_SECRET_KEY`。
 
