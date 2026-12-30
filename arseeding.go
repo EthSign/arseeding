@@ -2,6 +2,7 @@ package arseeding
 
 import (
 	"context"
+	"errors"
 	"github.com/everFinance/arseeding/cache"
 	"github.com/everFinance/arseeding/config"
 	"github.com/everFinance/arseeding/rawdb"
@@ -52,15 +53,32 @@ type Arseeding struct {
 	localCache          *cache.Cache
 }
 
+func loadBundlerWallet(keyPath, keyJSON, arNode string) (*goar.Wallet, error) {
+	keyJSON = strings.TrimSpace(keyJSON)
+	if keyJSON == "" {
+		return goar.NewWalletFromPath(keyPath, arNode)
+	}
+
+	wallet, err := goar.NewWallet([]byte(keyJSON), arNode)
+	if err != nil {
+		// The JWK parser can include input values in its errors.
+		return nil, errors.New("invalid KEY_JSON: expected an Arweave private JWK")
+	}
+	return wallet, nil
+}
+
 func New(
 	boltDirPath, mySqlDsn string, sqliteDir string, useSqlite bool,
-	arWalletKeyPath string, arNode, cuUrl, payUrl string, noFee bool, enableManifest bool,
+	arWalletKeyPath, arWalletKeyJSON string, arNode, cuUrl, payUrl string, noFee bool, enableManifest bool,
 	useS3 bool, s3AccKey, s3SecretKey, s3BucketPrefix, s3Region, s3Endpoint string,
 	use4EVER bool, useAliyun bool, aliyunEndpoint, aliyunAccKey, aliyunSecretKey, aliyunPrefix string,
 	useMongoDb bool, mongodbUri string,
 	port string, customTags []types.Tag, useKafka bool, kafkaUri string,
 ) *Arseeding {
-	var err error
+	bundler, err := loadBundlerWallet(arWalletKeyPath, arWalletKeyJSON, arNode)
+	if err != nil {
+		panic(err)
+	}
 	KVDb := &Store{}
 
 	switch {
@@ -96,11 +114,6 @@ func New(
 	if err = wdb.Migrate(noFee, enableManifest); err != nil {
 		panic(err)
 	}
-	bundler, err := goar.NewWalletFromPath(arWalletKeyPath, arNode)
-	if err != nil {
-		panic(err)
-	}
-
 	itemSigner, err := goar.NewItemSigner(bundler.Signer)
 	if err != nil {
 		panic(err)

@@ -15,7 +15,13 @@ import (
 )
 
 func main() {
-	app := &cli.App{
+	if err := newApp().Run(os.Args); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func newApp() *cli.App {
+	return &cli.App{
 		Name: "Arseeding",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "db_dir", Value: "./data/bolt", Usage: "bolt db dir path", EnvVars: []string{"DB_DIR"}},
@@ -23,7 +29,8 @@ func main() {
 			&cli.BoolFlag{Name: "use_sqlite", Value: false, EnvVars: []string{"USE_SQLITE"}},
 			&cli.StringFlag{Name: "sqlite_dir", Value: "./data/sqlite", Usage: "sqlite db dir path", EnvVars: []string{"SQLITE_DIR"}},
 
-			&cli.StringFlag{Name: "key_path", Value: "./data/bundler-keyfile.json", Usage: "ar keyfile path", EnvVars: []string{"KEY_PATH"}},
+			&cli.StringFlag{Name: "key_path", Value: "./data/bundler-keyfile.json", Usage: "Arweave wallet file used when key_json is blank", EnvVars: []string{"KEY_PATH"}},
+			&cli.StringFlag{Name: "key_json", Usage: "Arweave private JWK JSON (overrides key_path)", EnvVars: []string{"KEY_JSON"}},
 			&cli.StringFlag{Name: "ar_node", Value: "https://arweave.net", EnvVars: []string{"AR_NODE"}},
 			&cli.StringFlag{Name: "cu_url", Value: "https://cu.ar-io.dev", Usage: "aos cu url", EnvVars: []string{"CU_URL"}},
 			&cli.StringFlag{Name: "pay", Value: "https://api-dev.everpay.io", Usage: "pay url", EnvVars: []string{"PAY"}},
@@ -58,11 +65,6 @@ func main() {
 		},
 		Action: run,
 	}
-
-	err := app.Run(os.Args)
-	if err != nil {
-		log.Fatal(err)
-	}
 }
 
 func run(c *cli.Context) error {
@@ -84,7 +86,7 @@ func run(c *cli.Context) error {
 
 	s := arseeding.New(
 		c.String("db_dir"), c.String("mysql"), c.String("sqlite_dir"), c.Bool("use_sqlite"),
-		c.String("key_path"), c.String("ar_node"), c.String("cu_url"), c.String("pay"), c.Bool("no_fee"), c.Bool("manifest"),
+		c.String("key_path"), c.String("key_json"), c.String("ar_node"), c.String("cu_url"), c.String("pay"), c.Bool("no_fee"), c.Bool("manifest"),
 		c.Bool("use_s3"), c.String("s3_acc_key"), c.String("s3_secret_key"), c.String("s3_prefix"), c.String("s3_region"), c.String("s3_endpoint"),
 		c.Bool("use_4ever"), c.Bool("use_aliyun"), c.String("aliyun_endpoint"), c.String("aliyun_acc_key"), c.String("aliyun_secret_key"), c.String("aliyun_prefix"),
 		c.Bool("use_mongodb"), c.String("mongodb_uri"),

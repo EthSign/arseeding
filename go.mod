@@ -10,6 +10,7 @@ require (
 	github.com/ethereum/go-ethereum v1.14.7
 	github.com/everFinance/goar v1.6.0
 	github.com/everFinance/goether v1.1.9
+	github.com/everFinance/gojwk v1.0.0
 	github.com/gin-gonic/gin v1.8.1
 	github.com/go-co-op/gocron v1.11.0
 	github.com/google/uuid v1.5.0
@@ -57,7 +58,6 @@ require (
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.1.0 // indirect
 	github.com/ethereum/c-kzg-4844 v1.0.0 // indirect
 	github.com/everFinance/ethrpc v1.0.4 // indirect
-	github.com/everFinance/gojwk v1.0.0 // indirect
 	github.com/everFinance/ttcrsa v1.1.3 // indirect
 	github.com/fsnotify/fsnotify v1.7.0 // indirect
 	github.com/fxamacker/cbor/v2 v2.5.0 // indirect

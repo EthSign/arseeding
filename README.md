@@ -24,7 +24,7 @@ Check that ports `8080`, `18080`, and `9000` are available. If any are in use, f
    CGO_ENABLED=1 make
    ```
 
-2. Set `KEY_PATH` to the JWK JSON file for a dedicated Arweave test wallet. At startup, the server loads the wallet, migrates the database, connects to everPay, and fetches network information, prices, and a transaction anchor from Arweave.
+2. Use a dedicated Arweave test wallet. The example below loads a JWK file. If your environment already supplies the wallet as `KEY_JSON`, omit the `KEY_PATH` line. At startup, the server loads the wallet, migrates the database, connects to everPay, and fetches network information, prices, and a transaction anchor from Arweave.
 
    ```sh
    KEY_PATH="$HOME/.config/arseeding/bundler-keyfile.json" \
@@ -44,28 +44,47 @@ Check that ports `8080`, `18080`, and `9000` are available. If any are in use, f
 
 > By default, `AR_NODE` points to the public Arweave gateway and `PAY` points to the everPay development environment. Background jobs automatically process eligible orders. Bundling can spend AR from the wallet. Use isolated test data and keep sensitive material such as unencrypted contracts and private keys out of uploads.
 
-#### Isolate ports with Docker
+#### Run with Docker and KEY_JSON
 
-Changing `PORT` also changes the debug port. The metrics port stays fixed at `9000`. To avoid conflicts, keep the defaults inside the container and publish only the API on an available local port. Building the [image](Dockerfile) from the current commit excludes local data and untracked files from the build context.
+Have your secret manager set `KEY_JSON` to the full private JWK as raw JSON. The server reads it in memory without creating a wallet file. The `-e KEY_JSON` option passes the exported value to the container without putting the key in the command line. Anyone with access to the container environment can read it. Keep the value out of logs, source control, and images.
+
+Changing `PORT` also changes the debug port. The metrics port stays fixed at `9000`. To avoid conflicts, keep the defaults inside the container and publish only the API on an available local port. The [image build](Dockerfile) below includes the working copies of Git-tracked files and excludes untracked files, including local wallet and database files.
 
 ```sh
-git archive HEAD | docker build -t arseeding:local -
+git ls-files -z | tar -cf - --null -T - | docker build -t arseeding:local -
 docker run --rm -p 127.0.0.1:8573:8080 \
-  -e USE_SQLITE=true -e KEY_PATH=/bundler.json \
-  -v "$HOME/.config/arseeding/bundler-keyfile.json:/bundler.json:ro" \
+  -e USE_SQLITE=true -e KEY_JSON \
   -v arseeding-data:/app/data \
   arseeding:local
 ```
 
-Set `base` to `http://127.0.0.1:8573` for the checks above. The wallet file must exist before you start the container. The `arseeding-data` volume retains the databases after the container exits.
+Set `base` to `http://127.0.0.1:8573` for the checks above. Verify that `/bundle/bundler` returns the expected wallet address before submitting any data. The `arseeding-data` volume retains the databases after the container exits.
+
+To keep using a mounted wallet, replace `-e KEY_JSON` with `-e KEY_PATH=/bundler.json` and add `--mount "type=bind,src=$HOME/.config/arseeding/bundler-keyfile.json,dst=/bundler.json,readonly"`. The source file must already exist.
 
 ### Configuration and storage
 
-The server accepts environment variables and corresponding lowercase flags. For example, `USE_SQLITE=true` is equivalent to `--use_sqlite`. The separate [`cli/arseeding`](cli/arseeding/cmd/) entry point reads YAML. The binary built by `make` does not read `arseeding.yaml`.
+Most settings accept environment variables and corresponding lowercase flags. For example, `USE_SQLITE=true` is equivalent to `--use_sqlite`. The separate [`cli/arseeding`](cli/arseeding/cmd/) entry point reads YAML. The binary built by `make` does not read `arseeding.yaml`.
+
+#### Wallet configuration
+
+Both entry points resolve the wallet settings before calling `arseeding.New()`. The main CLI uses flags and environment variables. The [YAML CLI](cli/arseeding/cmd/root.go) uses Viper and accepts the same environment variables even when the wallet fields are absent from the file.
+
+| Environment variable | Main CLI flag | YAML field |
+| --- | --- | --- |
+| `KEY_JSON` | `--key_json` | `rollupKeyJSON` |
+| `KEY_PATH` | `--key_path` | `rollupKeyPath` |
+
+For each setting, an explicit flag overrides its environment variable. In the YAML CLI, a nonempty environment variable overrides the corresponding YAML field. Quote inline JSON as a YAML string. Prefer injecting `KEY_JSON` through a secret manager because command arguments can appear in process listings and shell history.
+
+A nonblank JSON value takes precedence over the file path, even an explicit `--key_path`. Invalid JSON or an unreadable JWK stops startup without trying another wallet. If the resolved JSON is empty or whitespace, the server reads the wallet file. To override an inherited `KEY_JSON` for one run, pass `--key_json= --key_path=/path/to/wallet.json`.
+
+#### Server settings
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `KEY_PATH` | `./data/bundler-keyfile.json` | Path to the bundler wallet's JWK file |
+| `KEY_JSON` | Unset | Raw private JWK JSON for the bundler wallet |
+| `KEY_PATH` | `./data/bundler-keyfile.json` | Wallet file used when `KEY_JSON` is unset or blank |
 | `AR_NODE` | `https://arweave.net` | Arweave node or gateway |
 | `PAY` | `https://api-dev.everpay.io` | everPay API |
 | `CU_URL` | `https://cu.ar-io.dev` | AO compute unit for ArNS resolution |

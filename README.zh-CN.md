@@ -22,7 +22,7 @@ Arseeding 已交由 [Permadao 社区](https://permadao.com) 开发和维护。�
    CGO_ENABLED=1 make
    ```
 
-2. 准备一个独立的 Arweave 测试钱包（JWK JSON），把下面的路径替换为本机文件路径。启动时服务会读取钱包、迁移数据库、连接 everPay，并向 Arweave 节点获取网络信息、价格和交易锚点。
+2. 准备一个独立的 Arweave 测试钱包。下面的示例从 JWK 文件加载钱包。如果环境中已注入 `KEY_JSON`，可省略 `KEY_PATH` 这一行。启动时服务会读取钱包、迁移数据库、连接 everPay，并向 Arweave 节点获取网络信息、价格和交易锚点。
 
    ```sh
    KEY_PATH="$HOME/.config/arseeding/bundler-keyfile.json" \
@@ -42,28 +42,47 @@ Arseeding 已交由 [Permadao 社区](https://permadao.com) 开发和维护。�
 
 > 默认 `AR_NODE` 指向 Arweave 公共网关，`PAY` 指向 everPay 开发环境。启动后后台任务会自动处理符合条件的订单，实际打包可能消耗钱包中的 AR。请在隔离环境中使用测试数据，避免上传明文合同、私钥等敏感内容。
 
-#### 用 Docker 隔离端口
+#### 在 Docker 中使用 KEY_JSON
 
-修改 `PORT` 会同时改变 API 和调试端口，指标端口仍固定为 `9000`。如果宿主机已有服务占用这些端口，可以在容器内保留默认值，只将 API 映射到本机空闲端口。下面用当前提交构建[镜像](Dockerfile)，避免将本地数据目录和未跟踪的文件带入构建上下文。
+通过密钥管理服务将完整的私有 JWK 原始 JSON 注入环境变量 `KEY_JSON`。服务直接从内存加载，无需创建钱包文件。下面用 `-e KEY_JSON` 将已导出的变量传入容器，命令行中无需填写私钥。能查看容器环境变量的人也能读取该密钥，请勿将其写入日志、代码仓库或镜像。
+
+修改 `PORT` 会同时改变 API 和调试端口，指标端口仍固定为 `9000`。如果宿主机已有服务占用这些端口，可以在容器内保留默认值，只将 API 映射到本机空闲端口。下方的[镜像构建命令](Dockerfile)只打包 Git 已跟踪文件的当前内容，排除未跟踪的本地钱包和数据库文件。
 
 ```sh
-git archive HEAD | docker build -t arseeding:local -
+git ls-files -z | tar -cf - --null -T - | docker build -t arseeding:local -
 docker run --rm -p 127.0.0.1:8573:8080 \
-  -e USE_SQLITE=true -e KEY_PATH=/bundler.json \
-  -v "$HOME/.config/arseeding/bundler-keyfile.json:/bundler.json:ro" \
+  -e USE_SQLITE=true -e KEY_JSON \
   -v arseeding-data:/app/data \
   arseeding:local
 ```
 
-将只读检查中的 `base` 改为 `http://127.0.0.1:8573`。钱包文件须预先存在，容器退出后数据库保留在 `arseeding-data` 卷中。
+将只读检查中的 `base` 改为 `http://127.0.0.1:8573`，提交数据前请核对 `/bundle/bundler` 返回的钱包地址。容器退出后数据库保留在 `arseeding-data` 卷中。
+
+若继续挂载钱包文件，将 `-e KEY_JSON` 替换为 `-e KEY_PATH=/bundler.json`，并添加 `--mount "type=bind,src=$HOME/.config/arseeding/bundler-keyfile.json,dst=/bundler.json,readonly"`。宿主机上的源文件须预先存在。
 
 ### 配置与存储
 
-主程序读取环境变量或同名小写参数，例如 `USE_SQLITE=true` 对应 `--use_sqlite`。[`cli/arseeding`](cli/arseeding/cmd/) 是另一个使用 YAML 的入口，`make` 生成的程序不读取 `arseeding.yaml`。
+大多数配置项支持环境变量或同名小写参数，例如 `USE_SQLITE=true` 对应 `--use_sqlite`。[`cli/arseeding`](cli/arseeding/cmd/) 是另一个使用 YAML 的入口，`make` 生成的程序不读取 `arseeding.yaml`。
+
+#### 钱包配置
+
+两个入口都先解析钱包配置，再将结果传给 `arseeding.New()`。主程序使用命令行参数和环境变量。[YAML 入口](cli/arseeding/cmd/root.go) 使用 Viper，即使配置文件中没有钱包字段，也可以读取相同的环境变量。
+
+| 环境变量 | 主程序参数 | YAML 字段 |
+| --- | --- | --- |
+| `KEY_JSON` | `--key_json` | `rollupKeyJSON` |
+| `KEY_PATH` | `--key_path` | `rollupKeyPath` |
+
+对于同一配置项，主程序优先使用显式传入的命令行参数，YAML 入口优先使用非空环境变量。在 YAML 中直接填写 JSON 时，请将其作为字符串加引号。命令行参数可能出现在进程列表和 Shell 历史记录中，建议通过密钥管理服务注入 `KEY_JSON`。
+
+解析后的 JSON 有内容时，优先使用该钱包，即使显式传入了 `--key_path`。如果 JSON 格式错误或无法解析为私有 JWK，服务会停止启动，避免切换到其他钱包。JSON 未设置、为空字符串或纯空白时，沿用文件加载方式。若本次启动要忽略环境中已有的 `KEY_JSON`，可传入 `--key_json= --key_path=/path/to/wallet.json`。
+
+#### 服务配置
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `KEY_PATH` | `./data/bundler-keyfile.json` | 打包钱包的 JWK 文件路径 |
+| `KEY_JSON` | 未设置 | 打包钱包的私有 JWK 原始 JSON |
+| `KEY_PATH` | `./data/bundler-keyfile.json` | `KEY_JSON` 未设置或为空白时使用的钱包文件路径 |
 | `AR_NODE` | `https://arweave.net` | Arweave 节点或网关 |
 | `PAY` | `https://api-dev.everpay.io` | everPay API |
 | `CU_URL` | `https://cu.ar-io.dev` | ArNS 解析使用的 AO 计算单元 |

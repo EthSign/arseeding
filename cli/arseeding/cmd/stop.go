@@ -19,7 +19,7 @@ var stopCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		strb, err := os.ReadFile(pidFile)
 		if err != nil {
-			fmt.Println("Stop server failed, err: %v", err)
+			fmt.Println("Stop server failed, err:", err)
 			return nil
 		}
 		command := exec.Command("kill", string(strb))

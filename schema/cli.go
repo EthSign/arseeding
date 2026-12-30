@@ -2,6 +2,7 @@ package schema
 
 type Config struct {
 	RollupKeyPath  string `yaml:"rollupKeyPath"`
+	RollupKeyJSON  string `yaml:"rollupKeyJSON"`
 	Pay            string `yaml:"pay"`
 	ArNode         string `yaml:"arNode"`
 	CuUrl          string `yaml:"cuUrl"`
