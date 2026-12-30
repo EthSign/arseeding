@@ -45,3 +45,12 @@ func TestHelpDoesNotPrintWalletJSON(t *testing.T) {
 	require.True(t, strings.Contains(output.String(), "--key_json"))
 	require.False(t, strings.Contains(output.String(), "private-test-value"))
 }
+
+func TestS3CredentialsHaveNoBuiltInDefaults(t *testing.T) {
+	for _, flag := range newApp().Flags {
+		switch flag.Names()[0] {
+		case "s3_acc_key", "s3_secret_key":
+			require.True(t, flag.(*cli.StringFlag).Value == "", "unexpected default for %s", flag.Names()[0])
+		}
+	}
+}

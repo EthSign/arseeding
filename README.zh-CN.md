@@ -46,10 +46,10 @@ Arseeding 已交由 [Permadao 社区](https://permadao.com) 开发和维护。�
 
 通过密钥管理服务将完整的私有 JWK 原始 JSON 注入环境变量 `KEY_JSON`。服务直接从内存加载，无需创建钱包文件。下面用 `-e KEY_JSON` 将已导出的变量传入容器，命令行中无需填写私钥。能查看容器环境变量的人也能读取该密钥，请勿将其写入日志、代码仓库或镜像。
 
-修改 `PORT` 会同时改变 API 和调试端口，指标端口仍固定为 `9000`。如果宿主机已有服务占用这些端口，可以在容器内保留默认值，只将 API 映射到本机空闲端口。下方的[镜像构建命令](Dockerfile)只打包 Git 已跟踪文件的当前内容，排除未跟踪的本地钱包和数据库文件。
+修改 `PORT` 会同时改变 API 和调试端口，指标端口仍固定为 `9000`。如果宿主机已有服务占用这些端口，可以在容器内保留默认值，只将 API 映射到本机空闲端口。[Dockerfile](Dockerfile) 使用独立的构建阶段编译 Go 程序，[构建上下文](.dockerignore) 排除了本地数据、测试和示例配置。
 
 ```sh
-git ls-files -z | tar -cf - --null -T - | docker build -t arseeding:local -
+docker build -t arseeding:local .
 docker run --rm -p 127.0.0.1:8573:8080 \
   -e USE_SQLITE=true -e KEY_JSON \
   -v arseeding-data:/app/data \
@@ -59,6 +59,22 @@ docker run --rm -p 127.0.0.1:8573:8080 \
 将只读检查中的 `base` 改为 `http://127.0.0.1:8573`，提交数据前请核对 `/bundle/bundler` 返回的钱包地址。容器退出后数据库保留在 `arseeding-data` 卷中。
 
 若继续挂载钱包文件，将 `-e KEY_JSON` 替换为 `-e KEY_PATH=/bundler.json`，并添加 `--mount "type=bind,src=$HOME/.config/arseeding/bundler-keyfile.json,dst=/bundler.json,readonly"`。宿主机上的源文件须预先存在。
+
+#### 手动发布版本到 GHCR
+
+[发布工作流](.github/workflows/ghcr.yml) 仅支持手动触发。工作流进入默认分支后，打开 **Actions → Publish image to GHCR → Run workflow**，选择要构建的分支，输入不带 `v` 前缀的版本号，例如 `1.2.3`。带 `-rc.1` 等后缀的版本会标记为预发布。
+
+输入 `1.2.3` 后，运行名称为 **Release 1.2.3**，工作流依次执行以下步骤。
+
+1. 校验版本号。如果 Git 标签 `v1.2.3` 已存在，在构建前停止。
+2. 基于选定的提交构建 `linux/amd64` 镜像，仅推送 `ghcr.io/ethsign/arseeding:1.2.3`，不更新 `latest` 和分支标签。
+3. 为同一提交创建 Git 标签 `v1.2.3`，发布 GitHub Release，附上镜像摘要和[自动生成的更新日志](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes)。更新日志保存在 Release 页面，不会额外提交代码。
+
+工作流使用 `GITHUB_TOKEN`。构建任务需要 `packages: write` 和 `contents: read` 权限，发布任务需要 `contents: write` 权限。如果仅发布任务失败，可单独重跑失败任务，复用已推送的镜像。仓库独立的 [Drone 流水线](.drone.yml) 若已启用，也会监听 Git 标签事件。
+
+要运行已发布的版本，跳过本地构建，将上方 Docker 命令中的 `arseeding:local` 替换为 `ghcr.io/ethsign/arseeding:1.2.3`。
+
+请在运行时提供钱包。镜像中没有默认 S3 凭据，启用 `USE_S3=true` 时还需在运行时提供 `S3_ACC_KEY` 和 `S3_SECRET_KEY`。
 
 ### 配置与存储
 

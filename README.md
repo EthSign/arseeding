@@ -48,10 +48,10 @@ Check that ports `8080`, `18080`, and `9000` are available. If any are in use, f
 
 Have your secret manager set `KEY_JSON` to the full private JWK as raw JSON. The server reads it in memory without creating a wallet file. The `-e KEY_JSON` option passes the exported value to the container without putting the key in the command line. Anyone with access to the container environment can read it. Keep the value out of logs, source control, and images.
 
-Changing `PORT` also changes the debug port. The metrics port stays fixed at `9000`. To avoid conflicts, keep the defaults inside the container and publish only the API on an available local port. The [image build](Dockerfile) below includes the working copies of Git-tracked files and excludes untracked files, including local wallet and database files.
+Changing `PORT` also changes the debug port. The metrics port stays fixed at `9000`. To avoid conflicts, keep the defaults inside the container and publish only the API on an available local port. The [Dockerfile](Dockerfile) builds the Go binary in a separate stage. [The build context](.dockerignore) excludes local data, tests, and example configurations.
 
 ```sh
-git ls-files -z | tar -cf - --null -T - | docker build -t arseeding:local -
+docker build -t arseeding:local .
 docker run --rm -p 127.0.0.1:8573:8080 \
   -e USE_SQLITE=true -e KEY_JSON \
   -v arseeding-data:/app/data \
@@ -61,6 +61,22 @@ docker run --rm -p 127.0.0.1:8573:8080 \
 Set `base` to `http://127.0.0.1:8573` for the checks above. Verify that `/bundle/bundler` returns the expected wallet address before submitting any data. The `arseeding-data` volume retains the databases after the container exits.
 
 To keep using a mounted wallet, replace `-e KEY_JSON` with `-e KEY_PATH=/bundler.json` and add `--mount "type=bind,src=$HOME/.config/arseeding/bundler-keyfile.json,dst=/bundler.json,readonly"`. The source file must already exist.
+
+#### Publish a version to GHCR
+
+The [release workflow](.github/workflows/ghcr.yml) runs only on manual dispatch. After the workflow reaches the default branch, open **Actions → Publish image to GHCR → Run workflow**. Select the branch to build and enter a version such as `1.2.3` without a leading `v`. A suffix such as `-rc.1` marks a prerelease.
+
+For `1.2.3`, the run appears as **Release 1.2.3** and performs these steps in order.
+
+1. Validate the version and stop if Git tag `v1.2.3` already exists.
+2. Build the selected commit for `linux/amd64` and push only `ghcr.io/ethsign/arseeding:1.2.3`. The workflow leaves `latest` and branch tags unchanged.
+3. Create Git tag `v1.2.3` on the same commit and publish a GitHub Release with the image digest and [automatically generated release notes](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes). The changelog lives in the release, so publishing creates no extra source commit.
+
+The workflow uses `GITHUB_TOKEN`. The build job needs `packages: write` and `contents: read`. The release job needs `contents: write`. If only the release job fails, rerun the failed job to reuse the published image. The separate [Drone pipeline](.drone.yml) also listens for Git tags if enabled.
+
+To run a published version, skip the local build and substitute `ghcr.io/ethsign/arseeding:1.2.3` for `arseeding:local` in the Docker command above.
+
+Supply the wallet at runtime. If `USE_S3=true`, also supply `S3_ACC_KEY` and `S3_SECRET_KEY` at runtime. The image has no default S3 credentials.
 
 ### Configuration and storage
 

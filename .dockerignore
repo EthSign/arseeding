@@ -1,0 +1,10 @@
+# Only the Go service and its module files belong in the build context.
+**
+!go.mod
+!go.sum
+!**/*.go
+**/*_test.go
+cli/
+example/
+data/
+tmpFile/

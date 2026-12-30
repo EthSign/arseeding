@@ -1,9 +1,11 @@
 package arseeding
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/everFinance/arseeding/schema"
 	"github.com/everFinance/goether"
 	"github.com/permadao/goao"
@@ -20,7 +22,15 @@ type ArNs struct {
 }
 
 func NewArNs(cuUrl, muUrl string) *ArNs {
-	eccSigner, _ := goether.NewSigner("4c3f9a1e5b234ce8f1ab58d82f849c0f70a4d5ceaf2b6e2d9a6c58b1f897ef0a")
+	// goao requires a signer at construction, but ArNS only uses unsigned dry runs.
+	key, err := crypto.GenerateKey()
+	if err != nil {
+		panic(err)
+	}
+	eccSigner, err := goether.NewSigner(hex.EncodeToString(crypto.FromECDSA(key)))
+	if err != nil {
+		panic(err)
+	}
 	aoCli, err := goao.NewClient(muUrl, cuUrl, eccSigner)
 	if err != nil {
 		panic(err)
