@@ -1,4 +1,5 @@
 rollupKeyPath: ./data/arweave-keyfile-permaweb.json
+rollupKeyJSON: "" # Prefer injecting KEY_JSON at runtime. A nonblank JWK overrides rollupKeyPath.
 pay: https://api.everpay.io
 arNode: https://arweave.net
 cuUrl: https://cu.ar-io.dev

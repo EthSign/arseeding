@@ -62,6 +62,8 @@ func initConfig() {
 	}
 
 	viper.AutomaticEnv() // read in environment variables that match
+	viper.MustBindEnv("rollupKeyPath", "KEY_PATH")
+	viper.MustBindEnv("rollupKeyJSON", "KEY_JSON")
 
 	// If a cfg file is found, read it in.
 	if err := viper.ReadInConfig(); err == nil {
