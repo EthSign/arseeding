@@ -42,14 +42,20 @@ func TestCreateS3Bucket(t *testing.T) {
 	}}
 
 	require.NoError(t, createS3Bucket(client, "Test"))
-	require.Len(t, client.checked, 11)
+	// Keep the v1.0.19 layout, including lowercased legacy bucket names.
+	want := []string{
+		"test-chunk-bucket", "test-tx-data-end-offset-bucket", "test-tx-meta-bucket", "test-constants-bucket",
+		"test-task-pending-pool-bucket", "test-task-bucket", "test-bundle-item-binary", "test-bundle-item-meta",
+		"test-bundle-wait-parse-arid-bucket", "test-bundle-arid-to-itemids-bucket",
+	}
+	require.ElementsMatch(t, want, client.checked)
 	require.ElementsMatch(t, []string{"test-tx-meta-bucket", "test-task-bucket"}, client.created)
 
 	// A restart should need only HeadBucket, even without permission to create.
 	client.checked, client.created = nil, nil
 	client.createErr = awserr.New("AccessDenied", "", nil)
 	require.NoError(t, createS3Bucket(client, "Test"))
-	require.Len(t, client.checked, 11)
+	require.ElementsMatch(t, want, client.checked)
 	require.Empty(t, client.created)
 }
 

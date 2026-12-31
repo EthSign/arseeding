@@ -171,7 +171,6 @@ func createS3Bucket(svc s3iface.S3API, prefix string) error {
 		schema.BundleItemMeta,
 		schema.BundleWaitParseArIdBucket,
 		schema.BundleArIdToItemIdsBucket,
-		schema.StatisticBucket,
 	}
 	for _, bucketName := range bucketNames {
 		name := getS3Bucket(prefix, bucketName)

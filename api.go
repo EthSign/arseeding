@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/everFinance/arseeding/schema"
@@ -94,12 +93,7 @@ func (s *Arseeding) registerRoutes() {
 		// submit native data with X-API-KEY
 		v1.POST("/bundle/data", s.requireUploadKey, s.submitNativeData)
 		v1.GET("/bundle/orders", s.requireUploadKey, s.getOrdersByApiKey) // http header need X-API-KEY
-
-		// statistic
-		v1.GET("/statistic/realtime", s.getRealTimeOrderStatistic)
-		v1.GET("/statistic/range", s.getOrderStatisticByDate)
 	}
-
 }
 
 func (s *Arseeding) runAPI(port string) {
@@ -1109,36 +1103,4 @@ func decFileCnt(tmpFileName string) {
 	tmpFileMapLock.Lock()
 	defer tmpFileMapLock.Unlock()
 	tmpFileMap[tmpFileName] -= 1
-}
-
-func (s *Arseeding) getRealTimeOrderStatistic(c *gin.Context) {
-	result := make([]schema.Result, 0)
-	data, err := s.store.GetRealTimeStatistic()
-	if err != nil {
-		internalErrorResponse(c, err.Error())
-		return
-	}
-	err = json.Unmarshal(data, &result)
-	c.JSON(http.StatusOK, result)
-}
-
-func (s *Arseeding) getOrderStatisticByDate(c *gin.Context) {
-	start := c.Query("start")
-	end := c.Query("end")
-	_, err := time.Parse("20060102", start)
-	if err != nil {
-		errorResponse(c, "Wrong time format, what is correct is yyyyMMdd")
-		return
-	}
-	_, err = time.Parse("20060102", end)
-	if err != nil {
-		errorResponse(c, "Wrong time format, what is correct is yyyyMMdd")
-		return
-	}
-	results, err := s.wdb.GetOrderStatisticByDate(schema.Range{Start: start, End: end})
-	if err != nil {
-		errorResponse(c, err.Error())
-		return
-	}
-	c.JSON(http.StatusOK, results)
 }

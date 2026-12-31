@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -110,8 +109,11 @@ func TestSelfHostedUpload(t *testing.T) {
 	require.Empty(t, s.cache.GetPeers())
 	require.Equal(t, []string{node.URL}, s.broadcastTargets())
 	require.Equal(t, "from configured node", request("GET", "/tx/missing", key, nil).Body.String())
-	for _, table := range []string{"token_prices", "receipt_ever_txes", "auto_api_keys", "api_keys"} {
+	for _, table := range []string{"token_prices", "receipt_ever_txes", "auto_api_keys", "api_keys", "order_statistics"} {
 		require.False(t, s.wdb.Db.Migrator().HasTable(table), table)
+	}
+	for _, route := range []string{"/statistic/realtime", "/statistic/range"} {
+		require.Equal(t, http.StatusNotFound, request("GET", route, "", nil).Code, route)
 	}
 	require.NoError(t, s.wdb.Db.Exec("CREATE TABLE api_keys (key text, description text)").Error)
 	require.NoError(t, s.wdb.Db.Exec("INSERT INTO api_keys VALUES (?, 'legacy')", key).Error)
@@ -220,20 +222,10 @@ func TestSelfHostedLegacyS3(t *testing.T) {
 		"/legacy-bundle-item-meta/" + item.Id:   meta,
 		"/legacy-bundle-item-binary/" + item.Id: item.ItemBinary,
 	}
-	var created atomic.Int32
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSuffix(r.URL.Path, "/")
 		if r.Method == "HEAD" && strings.Count(name, "/") == 1 {
-			if name == "/legacy-order-statistic-bucket" && created.Load() == 0 {
-				w.WriteHeader(404)
-				return
-			}
-			w.WriteHeader(200)
-			return
-		}
-		if r.Method == "PUT" && name == "/legacy-order-statistic-bucket" {
-			created.Add(1)
-			w.WriteHeader(200)
+			w.WriteHeader(http.StatusOK)
 			return
 		}
 		if b, ok := objects[name]; ok && r.Method == "GET" {
@@ -259,5 +251,4 @@ func TestSelfHostedLegacyS3(t *testing.T) {
 		require.Equal(t, "text/plain", getTagValue(tags, "Content-Type"))
 		require.NoError(t, store.Close())
 	}
-	require.Equal(t, int32(1), created.Load())
 }

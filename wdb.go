@@ -1,12 +1,10 @@
 package arseeding
 
 import (
-	"encoding/json"
 	"math"
 	"os"
 	"path"
 	"strings"
-	"time"
 
 	"github.com/everFinance/arseeding/schema"
 	"github.com/everFinance/goar/types"
@@ -57,7 +55,7 @@ func NewSqliteDb(dbDir string) *Wdb {
 
 func (w *Wdb) Migrate(enableManifest bool) error {
 	w.legacyKeys = w.Db.Migrator().HasTable("api_keys")
-	err := w.Db.AutoMigrate(&schema.Order{}, &schema.OnChainTx{}, &schema.OrderStatistic{})
+	err := w.Db.AutoMigrate(&schema.Order{}, &schema.OnChainTx{})
 	if err != nil {
 		return err
 	}
@@ -183,59 +181,6 @@ func (w *Wdb) GetManifestId(mfUrl string) (string, error) {
 
 func (w *Wdb) DelManifest(id string) error {
 	return w.Db.Where("manifest_id = ?", id).Delete(&schema.Manifest{}).Error
-}
-
-func (w *Wdb) GetOrderRealTimeStatistic() ([]byte, error) {
-	var results []schema.Result
-	status := []string{"waiting", "pending", "success", "failed"}
-	w.Db.Model(&schema.Order{}).Select("on_chain_status as status ,count(1) as totals,sum(size) as total_data_size").Group("on_chain_status").Find(&results)
-
-	for _, s := range status {
-		flag := true
-		for i := range results {
-			if s == results[i].Status {
-				flag = false
-			}
-		}
-		if flag {
-			results = append(results, schema.Result{Status: s})
-		}
-	}
-	return json.Marshal(results)
-}
-
-func (w *Wdb) GetOrderStatisticByDate(r schema.Range) ([]*schema.DailyStatistic, error) {
-	var orderstatistics []schema.OrderStatistic
-	start, _ := time.Parse("20060102", r.Start)
-	end, _ := time.Parse("20060102", r.End)
-	err := w.Db.Model(&schema.OrderStatistic{}).Where("date >= ? and date <= ?", start, end).Order("date").Find(&orderstatistics).Error
-	if err != nil {
-		return nil, err
-	}
-	res := make([]*schema.DailyStatistic, 0)
-	for i := range orderstatistics {
-		date := orderstatistics[i].Date.Format("20060102")
-		res = append(res, &schema.DailyStatistic{
-			Date: date,
-			Result: schema.Result{
-				Status:        schema.SuccOnChain,
-				Totals:        orderstatistics[i].Totals,
-				TotalDataSize: orderstatistics[i].TotalDataSize,
-			},
-		})
-	}
-	return res, nil
-}
-
-func (w *Wdb) GetDailyStatisticByDate(r schema.TimeRange) ([]schema.Result, error) {
-	var results []schema.Result
-	return results, w.Db.Model(&schema.Order{}).Select("count(1) as totals,sum(size) as total_data_size").Where("updated_at >= ? and updated_at < ? and on_chain_status = ?", r.Start, r.End, "success").Group("on_chain_status").Find(&results).Error
-}
-
-func (w *Wdb) WhetherExec(r schema.TimeRange) bool {
-	var osc schema.OrderStatistic
-	err2 := w.Db.Model(&schema.OrderStatistic{}).Where("date >= ? and date < ?", r.Start, r.End).First(&osc).Error
-	return err2 != nil
 }
 
 func (w *Wdb) GetKafkaOrderInfos() ([]schema.KafkaOrderInfo, error) {
