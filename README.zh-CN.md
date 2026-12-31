@@ -75,6 +75,8 @@ docker run --rm -p 127.0.0.1:8573:8080 \
 
 要运行已发布的版本，跳过本地构建，将上方 Docker 命令中的 `arseeding:local` 替换为 `ghcr.io/ethsign/arseeding:2.0.0`。
 
+工作流会将 Git 标签写入二进制文件。发布 `2.0.0` 时，`GET /` 的 `Version` 字段和两个 CLI 入口的 `--version` 都会显示 `v2.0.0`，打包交易的 `App-Version` 标签为 `2.0.0`。本地构建默认显示 `dev`。如需验证指定版本，可先运行 `docker build --build-arg VERSION=v2.0.0-rc.1 -t arseeding:local .`，再运行 `docker run --rm arseeding:local --version`。
+
 请在运行时提供钱包。镜像中没有默认 S3 凭据，启用 `USE_S3=true` 时还需在运行时提供 `S3_ACC_KEY` 和 `S3_SECRET_KEY`。
 
 ### 配置与存储
@@ -121,21 +123,25 @@ docker run --rm -p 127.0.0.1:8573:8080 \
 ### 从 v1.0.19 升级
 
 1. 先使用数据库副本、隔离的对象存储、测试钱包和测试节点演练。记录原打包钱包地址、几个历史 Item ID 和各状态订单数量，保留旧镜像用于回滚。避免两个实例同时处理同一批线上订单。
-2. 暂停写入并停止旧容器，备份 MySQL，保留钱包、S3 对象和待处理任务。沿用原来的 `MYSQL`、钱包、`S3_REGION` 和 `S3_PREFIX`。原有十个桶的名称和对象 Key 不变，无需搬迁数据。服务无建桶权限时请提前创建 `<prefix>-order-statistic-bucket`。
-3. 使用包含本次改动的镜像。镜像自带启动命令，去掉原来跟在镜像名后面的 `arseeding`。下面假设数据库连接串和云服务凭据已通过安全渠道注入，请按反向代理部署方式调整端口绑定地址。
+2. 暂停写入并停止旧容器，备份 MySQL，保留钱包、S3 对象和待处理任务。沿用原来的 `MYSQL`、钱包、`S3_REGION` 和 `S3_PREFIX`。服务复用 v1.0.19 的十个桶和原有对象 Key，无需额外建桶或搬迁数据。
+3. 替换原启动命令中的镜像名。镜像名后的 `arseeding` 可以保留，也可以省略。下例沿用 v1.0.19 的启动方式和原有 `api_keys` 白名单。请通过安全渠道注入数据库连接串和云服务凭据，并按反向代理部署方式调整端口绑定地址。
 
    ```sh
    docker run -d --name arseeding -p 127.0.0.1:8080:8080 \
      -e GIN_MODE=release -e MYSQL -e USE_S3=true \
      -e S3_ACC_KEY -e S3_SECRET_KEY -e S3_REGION -e S3_PREFIX \
-     -e NO_FEE_API_KEY -e KEY_PATH=/arseeding/data/keyfile.json \
+     -e KEY_PATH=/arseeding/data/keyfile.json \
      --mount type=bind,src=/home/ec2-user/keyfile.json,dst=/arseeding/data/keyfile.json,readonly \
-     arseeding:local
+     arseeding:local arseeding
    ```
 
-4. 恢复写入前核对钱包地址、历史文件和打包队列。服务会补齐缺失的表和列。历史订单中状态为 `paid` 和 `waiting` 且 `sort` 为空的记录会进入普通打包队列。已完成和历史未付款订单不会重新打包。原计费表保留。回滚前先停止新实例，核对备份后新增的订单及已提交的链上交易。
+4. 恢复写入前核对钱包地址、历史文件和打包队列。历史订单中状态为 `paid` 和 `waiting` 且 `sort` 为空的记录会进入普通打包队列。已完成和历史未付款订单不会重新打包。回滚前先停止新实例，核对备份后新增的订单及已提交的链上交易。
 
-**上传密钥的选择**　若 `NO_FEE_API_KEY` 非空白，服务只接受这一把密钥。要让原调用方保持不变，可以将它设为客户端 `ARWEAVE_NO_FEE_API_KEY` 的值。若要继续使用多把旧密钥，请将其留空或不设置，服务会从原有 `api_keys` 表精确匹配，区分大小写。两种来源都不可用时，受保护的请求会被拒绝。新订单只记录密钥指纹，按密钥查询时也能找到原来使用同一密钥的订单。移除静态配置可能重新启用旧白名单中的密钥。
+**MySQL 8 迁移**　关闭 Manifest 时，从 v1.0.19 升级只新增可为空的 `orders.sort` 字段和 `params` 表。`orders.on_chain_status` 保持 `LONGTEXT`，`ip_rate_whitelists.available` 沿用原有索引。服务不会创建或删除订单表的 `idx5` 和白名单表的 `idx3`。
+
+服务会保留已有计费表、订单统计数据和 Kafka 相关字段。新版不再提供统计接口或推送 Kafka 消息。如果启动命令中使用了 `--use_kafka` 或 `--kafka_uri`，请移除这两个参数。
+
+**上传密钥的选择**　若 `NO_FEE_API_KEY` 非空白，服务只接受这一把密钥。要让原调用方保持不变，可以将它设为客户端 `ARWEAVE_NO_FEE_API_KEY` 的值。若要继续使用多把旧密钥，请将其留空或不设置，服务会从原有 `api_keys` 表精确匹配，区分大小写。两种来源都不可用时，受保护的请求会被拒绝。新订单只记录密钥指纹，按密钥查询时也能找到原来使用同一密钥的订单。移除静态配置可能重新启用旧白名单中的密钥。回滚后，v1.0.19 无法按 API 密钥查到仅保存指纹的新订单。
 
 **不兼容的变更**　旧环境变量 `NO_FEE` 和 `PAY` 不再生效。启动脚本中请移除 `--pay`。带币种的上传路径、费用估算、预付费密钥、充值、退款及 SDK 支付方法均已移除。仅在 `auto_api_keys` 中存在的密钥无法访问上传接口。历史订单字段仍可读取。默认打包标签仅包含应用及打包信息，额外标签可通过 `TAGS` 指定。
 
@@ -156,11 +162,13 @@ curl -fsS "$base/bundle/data?Content-Type=application/json" \
 | `POST /bundle/data` | 服务端代签原始数据，要求 `X-API-KEY`，单次请求上限 1 GiB。 |
 | `POST /bundle/tx` | 上传已签名的 ANS-104 二进制，请求头需包含 `Content-Type: application/octet-stream` 和 `X-API-KEY`。 |
 | `POST /bundle/tx/signData` | 使用同一密钥鉴权，计算签名数据，不创建订单。 |
-| `GET /bundle/orders` | 按 `X-API-KEY` 查询订单，支持 `cursorId`、`size` 和 `sort`。 |
-| `GET /bundle/orders/:signer` | 按签名地址查询，默认 `cursorId=0&num=20`。 |
+| `GET /bundle/orders` | 按 `X-API-KEY` 查询，默认 `cursorId=0&size=1000&sort=DESC`。使用 `sort=ASC` 可按 ID 升序排列。 |
+| `GET /bundle/orders/:signer` | 按签名地址查询，含失败订单，按 ID 降序排列。默认 `cursorId=0&num=200`。 |
 | `GET /bundle/tx/:itemId`、`GET /:id` | 读取元数据或下载内容。 |
 | `GET /bundle/itemIds/:arId` | 列出打包交易对应的 Item ID。 |
 | `POST /tx`、`POST /chunk` | 分别提交原生 Arweave 交易和数据分块。 |
+
+两个订单接口均沿用 v1.0.19 的 JSON 字段，包含 `createdAt`、`updatedAt`、`signer` 和 `signType`，不返回 API 密钥、指纹或内部队列标记。翻页时，将上一页最后一条记录的 `id` 作为 `cursorId` 传入。
 
 上传密钥保护打包提交和按密钥查询订单的接口。内容读取、原生网关和任务接口仍然开放，请在网络层限制访问范围。`AR_NODE` 也用于代理请求及 Manifest 查询。仅在允许联系其他节点时开启节点发现。
 
@@ -170,4 +178,4 @@ curl -fsS "$base/bundle/data?Content-Type=application/json" \
 
 - **HTTP 400，提示 `Wrong X-API-KEY`**　核对当前生效的密钥来源和反向代理是否转发请求头。缺少必填查询参数也会返回 400。
 - **启动时提示 `fetch fee failed`**　检查 Arweave 节点的 `/info`、`/price/0`、`/price/1` 和 `/tx_anchor`。这里的价格是 Arweave 网络费用。
-- **本地回归测试**　运行 `go test -run 'TestSelfHosted|TestLegacyQueue|TestNativeUpload|TestSignedUpload|TestCreateS3Bucket|TestS3PendingPages|TestUploadKey|TestWallet' ./...`。其他集成测试可能访问真实服务并提交交易。
+- **本地回归测试**　运行 `go test -run 'TestSelfHosted|TestLegacy|TestNativeUpload|TestSignedUpload|TestCreateS3Bucket|TestS3PendingPages|TestUploadKey|TestWallet' ./...`。其他集成测试可能访问真实服务并提交交易。

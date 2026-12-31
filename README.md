@@ -77,6 +77,8 @@ The workflow uses `GITHUB_TOKEN`. The build job needs `packages: write` and `con
 
 To run a published version, skip the local build and substitute `ghcr.io/ethsign/arseeding:2.0.0` for `arseeding:local` in the Docker command above.
 
+The workflow embeds the Git tag in the binary. For release `2.0.0`, the `Version` field of `GET /` and both CLI entry points with `--version` report `v2.0.0`. The bundle's `App-Version` tag uses `2.0.0`. Local builds report `dev` by default. To test a specific version, run `docker build --build-arg VERSION=v2.0.0-rc.1 -t arseeding:local .` and `docker run --rm arseeding:local --version`.
+
 Supply the wallet at runtime. If `USE_S3=true`, also supply `S3_ACC_KEY` and `S3_SECRET_KEY` at runtime. The image has no default S3 credentials.
 
 ### Configuration and storage
@@ -123,21 +125,25 @@ The server exposes [Prometheus metrics](common/metric.go) at `/metrics` on port 
 ### Upgrade from v1.0.19
 
 1. Rehearse on a database copy with isolated storage, a test wallet and a test node. Check the current bundler address, a few historical item IDs and the number of orders in each state. Keep the previous image for rollback. Never run two bundlers against the same live queue.
-2. Stop incoming writes and the old container. Back up MySQL and preserve the wallet, S3 objects and pending tasks. Reuse the same `MYSQL`, wallet, `S3_REGION` and `S3_PREFIX`. The ten original bucket names and object keys are unchanged. Pre-create `<prefix>-order-statistic-bucket` if the service cannot create it. No bulk copy is needed.
-3. Use a build containing this change. Omit the old trailing `arseeding` command after the image name. The image starts its own binary. The example assumes credentials and the DSN have been exported securely. Adjust the bind address for your reverse proxy.
+2. Stop incoming writes and the old container. Back up MySQL and preserve the wallet, S3 objects and pending tasks. Reuse the same `MYSQL`, wallet, `S3_REGION` and `S3_PREFIX`. The server reuses all ten v1.0.19 buckets and their original object keys. No extra bucket or data copy is required.
+3. Replace the image in your existing command. The Docker entry point accepts both `docker run … IMAGE arseeding` and `docker run … IMAGE`. The example keeps the v1.0.19 command and uses the existing `api_keys` table. Export the credentials and DSN securely and adjust the bind address for your reverse proxy.
 
    ```sh
    docker run -d --name arseeding -p 127.0.0.1:8080:8080 \
      -e GIN_MODE=release -e MYSQL -e USE_S3=true \
      -e S3_ACC_KEY -e S3_SECRET_KEY -e S3_REGION -e S3_PREFIX \
-     -e NO_FEE_API_KEY -e KEY_PATH=/arseeding/data/keyfile.json \
+     -e KEY_PATH=/arseeding/data/keyfile.json \
      --mount type=bind,src=/home/ec2-user/keyfile.json,dst=/arseeding/data/keyfile.json,readonly \
-     arseeding:local
+     arseeding:local arseeding
    ```
 
-4. Verify the wallet address, read old items and check the queue before reopening writes. The server adds missing columns and tables. Old `paid` / `waiting` orders with a null `sort` enter the regular queue. Completed orders and historical unpaid orders stay out. Historical billing tables remain untouched. Before rollback, stop the new writer and reconcile any orders and Arweave submissions made since the backup.
+4. Verify the wallet address, read old items and check the queue before reopening writes. Old `paid` / `waiting` orders with a null `sort` enter the regular queue. Completed orders and historical unpaid orders stay out. Before rollback, stop the new writer and reconcile any orders and Arweave submissions made since the backup.
 
-**Key selection.** A nonblank `NO_FEE_API_KEY` is the only accepted upload key. To keep one existing client unchanged, set it to the value the client sends as `ARWEAVE_NO_FEE_API_KEY`. To retain multiple legacy keys, leave it unset or blank. The server then checks the existing `api_keys` table with an exact, case-sensitive match. With neither source, protected requests fail. New orders record a key fingerprint. Key-based queries include legacy rows stored under the same key. Removing the static setting can re-enable old allowlist entries.
+**MySQL 8 migration.** With manifests disabled, upgrading the v1.0.19 schema adds only the nullable `orders.sort` column and the `params` table. The server preserves `orders.on_chain_status` as `LONGTEXT` and keeps the existing index on `ip_rate_whitelists.available`. It neither creates nor drops `idx5` on orders or `idx3` on the whitelist.
+
+The server preserves existing billing tables, order statistics and Kafka columns. It no longer provides the statistics endpoints or publishes Kafka events. Remove `--use_kafka` and `--kafka_uri` from any startup commands that use them.
+
+**Key selection.** A nonblank `NO_FEE_API_KEY` is the only accepted upload key. To keep one existing client unchanged, set it to the value the client sends as `ARWEAVE_NO_FEE_API_KEY`. To retain multiple legacy keys, leave it unset or blank. The server then checks the existing `api_keys` table with an exact, case-sensitive match. With neither source, protected requests fail. New orders record a key fingerprint. Key-based queries include legacy rows stored under the same key. Removing the static setting can re-enable old allowlist entries. After a rollback, v1.0.19 cannot find fingerprinted orders by API key.
 
 **Breaking changes.** The server ignores the old `NO_FEE` and `PAY` environment variables. Remove `--pay` from scripts. Currency-suffixed uploads, fee estimates, prepaid keys, deposits, refunds and SDK payment methods have been removed. A key from `auto_api_keys` alone grants no access. Existing order fields remain readable. The default bundle tags contain only app and bundle metadata. Use `TAGS` for your own extra tags.
 
@@ -158,11 +164,13 @@ Success returns HTTP 200 with `{"itemId":"…","size":1234}`. As in v1.0.19, `si
 | `POST /bundle/data` | Server signs raw bytes. Requires `X-API-KEY`. The request limit is 1 GiB. |
 | `POST /bundle/tx` | Upload signed ANS-104 bytes with `Content-Type: application/octet-stream` and `X-API-KEY`. |
 | `POST /bundle/tx/signData` | Requires the same key. Computes signing data without enqueuing an order. |
-| `GET /bundle/orders` | List orders for `X-API-KEY`. Supports `cursorId`, `size` and `sort`. |
-| `GET /bundle/orders/:signer` | Query by signer. Defaults to `cursorId=0&num=20`. |
+| `GET /bundle/orders` | List orders for `X-API-KEY`. Defaults to `cursorId=0&size=1000&sort=DESC`. Use `sort=ASC` for oldest first. |
+| `GET /bundle/orders/:signer` | List orders for a signer by descending ID, including failed orders. Defaults to `cursorId=0&num=200`. |
 | `GET /bundle/tx/:itemId`, `GET /:id` | Read metadata or retrieve content. |
 | `GET /bundle/itemIds/:arId` | List item IDs for a bundle. |
 | `POST /tx`, `POST /chunk` | Submit a native Arweave transaction and its chunks. |
+
+Both order endpoints return the v1.0.19 JSON fields, including `createdAt`, `updatedAt`, `signer` and `signType`. They omit API keys, fingerprints and the internal queue flag. Pass the last returned `id` as `cursorId` for the next page.
 
 The key protects bundle submission and key-based order queries. Reads, native gateway and task routes remain accessible. Restrict network access to trusted callers. `AR_NODE` also serves proxy requests and manifest lookups. Enable peer discovery only when the service should contact other nodes.
 
@@ -172,4 +180,4 @@ With the [Go client](sdk/client.go), call `sdk.New(baseURL).SubmitNativeData(key
 
 - **HTTP 400 with `Wrong X-API-KEY`** — verify the active key source and that the proxy forwards the header. A missing query tag also returns 400.
 - **Startup fails with `fetch fee failed`** — check the Arweave node's `/info`, `/price/0`, `/price/1` and `/tx_anchor` endpoints. These prices are network costs.
-- **Local regression checks** — run `go test -run 'TestSelfHosted|TestLegacyQueue|TestNativeUpload|TestSignedUpload|TestCreateS3Bucket|TestS3PendingPages|TestUploadKey|TestWallet' ./...`. Other integration tests can contact live services and submit transactions.
+- **Local regression checks** — run `go test -run 'TestSelfHosted|TestLegacy|TestNativeUpload|TestSignedUpload|TestCreateS3Bucket|TestS3PendingPages|TestUploadKey|TestWallet' ./...`. Other integration tests can contact live services and submit transactions.
