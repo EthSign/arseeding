@@ -686,27 +686,7 @@ func (s *Arseeding) getOrdersByApiKey(c *gin.Context) {
 		internalErrorResponse(c, err.Error())
 		return
 	}
-	results := make([]schema.RespGetOrder, 0, len(orders))
-	for _, od := range orders {
-		results = append(results, schema.RespGetOrder{
-			ID: od.ID,
-			RespOrder: schema.RespOrder{
-				ItemId:             od.ItemId,
-				Size:               od.Size,
-				Bundler:            s.bundler.Signer.Address,
-				Currency:           od.Currency,
-				Decimals:           od.Decimals,
-				Fee:                od.Fee,
-				PaymentExpiredTime: od.PaymentExpiredTime,
-				ExpectedBlock:      od.ExpectedBlock,
-			},
-			PaymentStatus: od.PaymentStatus,
-			PaymentId:     od.PaymentId,
-			OnChainStatus: od.OnChainStatus,
-			Sort:          od.Sort,
-		})
-	}
-	c.JSON(http.StatusOK, results)
+	c.JSON(http.StatusOK, orders)
 }
 
 func (s *Arseeding) getItemMeta(c *gin.Context) {
@@ -781,7 +761,7 @@ func (s *Arseeding) getOrders(c *gin.Context) {
 		errorResponse(c, err.Error())
 		return
 	}
-	num, err := strconv.ParseInt(c.DefaultQuery("num", "20"), 10, 64)
+	num, err := strconv.ParseInt(c.DefaultQuery("num", "200"), 10, 64)
 	if err != nil || num <= 0 || num > 1000 {
 		errorResponse(c, "invalid num")
 		return
@@ -792,27 +772,7 @@ func (s *Arseeding) getOrders(c *gin.Context) {
 		internalErrorResponse(c, err.Error())
 		return
 	}
-	results := make([]schema.RespGetOrder, 0, len(orders))
-	for _, od := range orders {
-		results = append(results, schema.RespGetOrder{
-			ID: od.ID,
-			RespOrder: schema.RespOrder{
-				ItemId:             od.ItemId,
-				Size:               od.Size,
-				Bundler:            s.bundler.Signer.Address,
-				Currency:           od.Currency,
-				Decimals:           od.Decimals,
-				Fee:                od.Fee,
-				PaymentExpiredTime: od.PaymentExpiredTime,
-				ExpectedBlock:      od.ExpectedBlock,
-			},
-			PaymentStatus: od.PaymentStatus,
-			PaymentId:     od.PaymentId,
-			OnChainStatus: od.OnChainStatus,
-			Sort:          od.Sort,
-		})
-	}
-	c.JSON(http.StatusOK, results)
+	c.JSON(http.StatusOK, orders)
 }
 
 func (s *Arseeding) dataRoute(c *gin.Context) {
