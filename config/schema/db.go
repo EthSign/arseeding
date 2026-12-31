@@ -1,9 +1,7 @@
 package schema
 
 type FeeConfig struct {
-	SpeedTxFee        int64  `json:"speedTxFee"`
-	BundleServeFee    int64  `json:"bundleServeFee"`
-	FeeCollectAddress string `json:"feeCollectAddress"` // fee collection address
+	SpeedTxFee int64 `json:"speedTxFee"`
 }
 
 type IpRateWhitelist struct {

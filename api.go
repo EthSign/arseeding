@@ -3,29 +3,26 @@ package arseeding
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"github.com/ethereum/go-ethereum/accounts"
-	"github.com/ethereum/go-ethereum/common"
-	"github.com/everFinance/arseeding/schema"
-	"github.com/everFinance/go-everpay/account"
-	"github.com/everFinance/goar/types"
-	"github.com/everFinance/goar/utils"
-	"github.com/everFinance/goether"
-	"github.com/gin-gonic/gin"
-	"github.com/gorilla/handlers"
-	"github.com/shopspring/decimal"
-	"gorm.io/gorm"
 	"io"
 	"io/ioutil"
 	gLog "log"
 	"net/http"
 	"net/http/httputil"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/everFinance/arseeding/schema"
+	"github.com/everFinance/goar/types"
+	"github.com/everFinance/goar/utils"
+	"github.com/gin-gonic/gin"
+	"github.com/gorilla/handlers"
+	"gorm.io/gorm"
 )
 
 var (
@@ -33,16 +30,13 @@ var (
 	tmpFileMapLock sync.Mutex
 )
 
-func (s *Arseeding) runAPI(port string) {
+func (s *Arseeding) registerRoutes() {
 	r := s.engine
 	r.Use(CORSMiddleware())
 	if s.EnableManifest {
 		r.Use(ManifestMiddleware(s))
 	}
 
-	if !s.NoFee {
-		r.Use(LimiterMiddleware(300000, "M", s.config.GetIPWhiteList()))
-	}
 	v1 := r.Group("/")
 	{
 		v1.Any("/", s.arseedInfo)
@@ -60,7 +54,7 @@ func (s *Arseeding) runAPI(port string) {
 		// proxy
 		v2 := r.Group("/")
 		{
-			v2.Use(proxyArweaveGateway)
+			v2.Use(s.proxyArweaveGateway)
 			v2.GET("/tx/:arid/status")
 			v2.GET("/price/:size/:target")
 			v2.GET("/block/hash/:hash")
@@ -75,7 +69,7 @@ func (s *Arseeding) runAPI(port string) {
 		}
 
 		// broadcast && sync tasks
-		v1.POST("/job/:taskType/:arid", s.postTask) // todo need delete when update pay-server
+		v1.POST("/job/:taskType/:arid", s.postTask)
 		v1.POST("/task/:taskType/:arid", s.postTask)
 		v1.POST("/task/kill/:taskType/:arid", s.killTask)
 		v1.GET("/task/:taskType/:arid", s.getTask)
@@ -83,14 +77,12 @@ func (s *Arseeding) runAPI(port string) {
 
 		// ANS-104 bundle Data api
 		v1.GET("/bundle/bundler", s.getBundler)
-		v1.POST("/bundle/tx/:currency", s.submitItem)
-		v1.POST("/bundle/tx/signData", s.getSignData)
+		v1.POST("/bundle/tx", s.requireUploadKey, s.submitItem)
+		v1.POST("/bundle/tx/signData", s.requireUploadKey, s.getSignData)
 
 		v1.GET("/bundle/tx/:itemId", s.getItemMeta) // get item meta, without data
 		v1.GET("/bundle/tx/:itemId/:field", s.getItemField)
 		v1.GET("/bundle/itemIds/:arId", s.getItemIdsByArId)
-		v1.GET("/bundle/fees", s.bundleFees)
-		v1.GET("/bundle/fee/:size/:currency", s.bundleFee)
 		v1.GET("/bundle/orders/:signer", s.getOrders)
 		v1.GET("/:id", s.dataRoute)  // get arTx data or bundleItem data
 		v1.HEAD("/:id", s.dataRoute) // get arTx data or bundleItem data
@@ -100,26 +92,25 @@ func (s *Arseeding) runAPI(port string) {
 		}
 
 		// submit native data with X-API-KEY
-		v1.POST("/bundle/data/:currency", s.submitNativeData)
-		v1.GET("/bundle/orders", s.getOrdersByApiKey) // http header need X-API-KEY
-
-		// apikey
-		v1.GET("/apikey_info/:address", s.getApiKeyInfo)
-		v1.GET("/apikey/:timestamp/:signature", s.getApiKey)
-		v1.GET("/apikey_records/deposit/:address", s.getApikeyDepositRecords)
+		v1.POST("/bundle/data", s.requireUploadKey, s.submitNativeData)
+		v1.GET("/bundle/orders", s.requireUploadKey, s.getOrdersByApiKey) // http header need X-API-KEY
 
 		// statistic
 		v1.GET("/statistic/realtime", s.getRealTimeOrderStatistic)
 		v1.GET("/statistic/range", s.getOrderStatisticByDate)
 	}
 
+}
+
+func (s *Arseeding) runAPI(port string) {
+	s.registerRoutes()
 	mPort := ":" + "1" + strings.TrimPrefix(port, ":")
 	go func() {
 		gLog.Fatal(http.ListenAndServe(mPort, handlers.CompressHandler(http.DefaultServeMux)))
 	}()
 	gLog.Printf("you can now open http://localhost:" + mPort + "/debug/charts/ in your browser")
 
-	if err := r.Run(port); err != nil {
+	if err := s.engine.Run(port); err != nil {
 		panic(err)
 	}
 }
@@ -128,7 +119,7 @@ func (s *Arseeding) arseedInfo(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"Name":          "Arseeding",
 		"Version":       "v1.2.0",
-		"Documentation": "https://web3infra.dev",
+		"Documentation": "https://github.com/EthSign/arseeding",
 		"ConcurrentNum": s.config.Param.ChunkConcurrentNum,
 	})
 }
@@ -242,7 +233,7 @@ func (s *Arseeding) getTx(c *gin.Context) {
 
 	// get from arweave gateway
 	log.Debug("get from local failed, proxy to arweave gateway", "err", err, "arId", id)
-	proxyArweaveGateway(c)
+	s.proxyArweaveGateway(c)
 }
 
 func (s *Arseeding) getTxField(c *gin.Context) {
@@ -251,7 +242,7 @@ func (s *Arseeding) getTxField(c *gin.Context) {
 	txMeta, err := s.store.LoadTxMeta(arid)
 	if err != nil {
 		log.Debug("get from local failed, proxy to arweave gateway", "err", err, "arId", arid, "field", field)
-		proxyArweaveGateway(c)
+		s.proxyArweaveGateway(c)
 		return
 	}
 
@@ -388,15 +379,19 @@ func getArTxData(dataRoot, dataSize string, db *Store) ([]byte, error) {
 	return data, nil
 }
 
-func proxyArweaveGateway(c *gin.Context) {
-	c.Writer.Header().Del("Access-Control-Allow-Origin")
-	directer := func(req *http.Request) {
-		req.URL.Scheme = "https"
-		req.URL.Host = "arweave.net"
-		req.Host = "arweave.net"
+func (s *Arseeding) proxyArweaveGateway(c *gin.Context) {
+	target, err := url.Parse(s.arNode)
+	if err != nil || target.Host == "" {
+		c.AbortWithStatus(http.StatusBadGateway)
+		return
 	}
-	proxy := &httputil.ReverseProxy{Director: directer}
-
+	c.Writer.Header().Del("Access-Control-Allow-Origin")
+	proxy := &httputil.ReverseProxy{Rewrite: func(req *httputil.ProxyRequest) {
+		req.SetURL(target)
+		req.Out.Header.Del("X-API-KEY")
+		req.Out.Header.Del("Authorization")
+		req.Out.Header.Del("Cookie")
+	}}
 	proxy.ServeHTTP(c.Writer, c.Request)
 	c.Abort()
 }
@@ -506,46 +501,6 @@ func (s *Arseeding) getBundler(c *gin.Context) {
 	c.JSON(http.StatusOK, schema.ResBundler{Bundler: s.bundler.Signer.Address})
 }
 
-func (s *Arseeding) processApikeySpendBal(currency, apikey string, dataSize int64) error {
-	apikeyDetail, err := s.wdb.GetApiKeyDetail(apikey)
-	if err != nil {
-		return err
-	}
-
-	// exist currency balance
-	curBal, ok := apikeyDetail.TokenBalance[strings.ToUpper(currency)]
-	if !ok {
-		return errors.New("apiKey not the currency balance")
-	}
-	curBalDe, err := decimal.NewFromString(curBal.(string))
-	if err != nil {
-		return err
-	}
-	// calc fee
-	fee, err := s.CalcItemFee(currency, dataSize)
-	if err != nil {
-		return err
-	}
-	feeDe, err := decimal.NewFromString(fee.FinalFee)
-	if err != nil {
-		return err
-	}
-	endBalDe := curBalDe.Sub(feeDe)
-	if endBalDe.LessThan(decimal.NewFromInt(0)) {
-		// balance is insufficient
-		return errors.New("balance is insufficient")
-	}
-
-	// update db tokenBalance
-	apikeyDetail.TokenBalance[strings.ToUpper(currency)] = endBalDe.String()
-	if err = s.wdb.UpdateApikeyTokenBal(apikeyDetail.Address, apikeyDetail.TokenBalance); err != nil {
-		log.Error("UpdateApikeyTokenBal", "err", err)
-		return err
-	}
-	return nil
-}
-
-// @todo 增加 eid 签名类型支持
 func (s *Arseeding) submitItem(c *gin.Context) {
 	if c.GetHeader("Content-Type") != "application/octet-stream" {
 		errorResponse(c, "Wrong body type")
@@ -586,7 +541,7 @@ func (s *Arseeding) submitItem(c *gin.Context) {
 		item, err = utils.DecodeBundleItem(itemBuf.Bytes())
 	}
 	defer func() {
-		if item.DataReader != nil {
+		if item != nil && item.DataReader != nil {
 			item.DataReader.Close()
 			os.Remove(item.DataReader.Name())
 		}
@@ -597,28 +552,7 @@ func (s *Arseeding) submitItem(c *gin.Context) {
 		return
 	}
 
-	currency := c.Param("currency")
-	// check whether noFee mode
-	noFee := false
-	// if has apikey
-	apikey := c.GetHeader("X-API-KEY")
-	hasApikey := false
-	if len(apikey) > 0 {
-		if err := s.processApikeySpendBal(currency, apikey, size); err != nil {
-			errorResponse(c, err.Error())
-			return
-		}
-		// currency has balance
-		hasApikey = true
-	}
-
-	if s.NoFee || hasApikey {
-		noFee = true
-	}
-
-	// process bundleItem
-	needSort := isSortItems(c)
-	ord, err := s.ProcessSubmitItem(*item, currency, noFee, apikey, needSort, size)
+	ord, err := s.ProcessSubmitItem(*item, c.GetHeader("X-API-KEY"), isSortItems(c), size)
 	if err != nil {
 		errorResponse(c, err.Error())
 		return
@@ -637,89 +571,14 @@ func (s *Arseeding) submitItem(c *gin.Context) {
 }
 
 func (s *Arseeding) getSignData(c *gin.Context) {
-
-	// get all query and assemble tags
-	queryMap := c.Request.URL.Query()
-	// query key must include "Content-Type"
-	if _, ok := queryMap["Content-Type"]; !ok {
-		errorResponse(c, "Query params must include Content-Type")
-		return
-	}
-	tags := make([]types.Tag, 0, len(queryMap))
-	for k, values := range queryMap {
-		for _, val := range values {
-			tags = append(tags, types.Tag{
-				Name:  k,
-				Value: val,
-			})
-		}
-	}
-
-	if c.Request.Body == nil {
-		errorResponse(c, "can not submit null native data")
-		return
-	}
-
-	dataFile, err := os.CreateTemp(schema.TmpFileDir, "arseed-")
-	if err != nil {
-		c.Request.Body.Close()
-		errorResponse(c, err.Error())
-		return
-	}
-	defer func() {
-		c.Request.Body.Close()
-		dataFile.Close()
-		os.Remove(dataFile.Name())
-	}()
-	var dataBuf bytes.Buffer
-	var item types.BundleItem
-	// write up to schema.AllowMaxNativeDataSize to memory
-	size, err := setItemData(c, dataFile, &dataBuf)
-	if err != nil && err != io.EOF {
-		errorResponse(c, err.Error())
-		return
-	}
-	if size > schema.SubmitMaxSize {
-		errorResponse(c, schema.ErrDataTooBig.Error())
-		return
-	}
-
-	if size > schema.AllowStreamMinItemSize { // the body size > schema.AllowStreamMinItemSize, need write to tmp file
-		item, err = s.bundlerItemSigner.CreateAndSignItemStream(dataFile, "", "", tags)
-
-	} else {
-		item, err = s.bundlerItemSigner.CreateAndSignItem(dataBuf.Bytes(), "", "", tags)
-	}
-
-	if err != nil {
-		errorResponse(c, "assemble bundle item failed")
-		log.Error("s.bundlerItemSigner.CreateAndSignItem", "err", err)
-		return
-	}
-
-	signData, err := utils.BundleItemSignData(item)
-	if err != nil {
-		errorResponse(c, "BundleItemSignData failed")
-		log.Error("BundleItemSignData", "err", err)
-		return
-	}
-
-	c.JSON(http.StatusOK, string(signData))
-
+	s.handleNativeData(c, true)
 }
 
 func (s *Arseeding) submitNativeData(c *gin.Context) {
-	apiKey := c.GetHeader("X-API-KEY")
-	if len(apiKey) == 0 {
-		errorResponse(c, "Wrong X-API-KEY")
-		return
-	}
-	_, err := s.wdb.GetApiKeyDetail(apiKey)
-	if err != nil {
-		errorResponse(c, fmt.Sprintf("Wrong X-API-KEY: %s", err.Error()))
-		return
-	}
+	s.handleNativeData(c, false)
+}
 
+func (s *Arseeding) handleNativeData(c *gin.Context, signOnly bool) {
 	// get all query and assemble tags
 	queryMap := c.Request.URL.Query()
 	// query key must include "Content-Type"
@@ -756,7 +615,7 @@ func (s *Arseeding) submitNativeData(c *gin.Context) {
 	}()
 	var dataBuf bytes.Buffer
 	var item types.BundleItem
-	// write up to schema.AllowMaxNativeDataSize to memory
+	// Keep small uploads in memory.
 	size, err := setItemData(c, dataFile, &dataBuf)
 	if err != nil && err != io.EOF {
 		errorResponse(c, err.Error())
@@ -778,15 +637,28 @@ func (s *Arseeding) submitNativeData(c *gin.Context) {
 		log.Error("s.bundlerItemSigner.CreateAndSignItem", "err", err)
 		return
 	}
-	currency := c.Param("currency")
-	// cal apikey balance
-	if err := s.processApikeySpendBal(currency, apiKey, size); err != nil {
-		errorResponse(c, err.Error())
+	if signOnly {
+		data, err := utils.BundleItemSignData(item)
+		if err != nil {
+			errorResponse(c, "BundleItemSignData failed")
+			return
+		}
+		c.JSON(http.StatusOK, string(data))
 		return
 	}
 
-	// process submit item
-	order, err := s.ProcessSubmitItem(item, currency, true, apiKey, needSort, size)
+	// v1.0.19 reports the signed ANS-104 byte length, including the header.
+	if item.DataReader != nil {
+		header, err := utils.GenerateItemBinary(&item)
+		if err != nil {
+			errorResponse(c, "encode item header failed")
+			return
+		}
+		size += int64(len(header))
+	} else {
+		size = int64(len(item.ItemBinary))
+	}
+	order, err := s.ProcessSubmitItem(item, c.GetHeader("X-API-KEY"), needSort, size)
 	if err != nil {
 		errorResponse(c, err.Error())
 		return
@@ -797,11 +669,6 @@ func (s *Arseeding) submitNativeData(c *gin.Context) {
 
 func (s *Arseeding) getOrdersByApiKey(c *gin.Context) {
 	apiKey := c.GetHeader("X-API-KEY")
-	_, err := s.wdb.GetApiKeyDetail(apiKey)
-	if err != nil {
-		errorResponse(c, "Wrong X-API-KEY")
-		return
-	}
 
 	cursorId, err := strconv.ParseInt(c.DefaultQuery("cursorId", "0"), 10, 64)
 	if err != nil {
@@ -905,28 +772,13 @@ func (s *Arseeding) getItemIdsByArId(c *gin.Context) {
 	c.JSON(http.StatusOK, itemIds)
 }
 
-func (s *Arseeding) bundleFee(c *gin.Context) {
-	size := c.Param("size")
-	symbol := c.Param("currency")
-	numSize, err := strconv.Atoi(size)
-	if err != nil {
-		errorResponse(c, err.Error())
-		return
-	}
-	respFee, err := s.CalcItemFee(symbol, int64(numSize))
-	if err != nil {
-		internalErrorResponse(c, err.Error())
-		return
-	}
-	c.JSON(http.StatusOK, respFee)
-}
-
-// @todo 支持用 eid 类型查询订单
 func (s *Arseeding) getOrders(c *gin.Context) {
 	signer := c.Param("signer")
-	_, signerAddr, err := account.IDCheck(signer)
-	if err != nil {
-		errorResponse(c, err.Error())
+	signerAddr := signer
+	if common.IsHexAddress(signer) {
+		signerAddr = common.HexToAddress(signer).String()
+	} else if decoded, err := utils.Base64Decode(signer); err != nil || len(decoded) != 32 {
+		errorResponse(c, "invalid signer")
 		return
 	}
 
@@ -936,8 +788,8 @@ func (s *Arseeding) getOrders(c *gin.Context) {
 		return
 	}
 	num, err := strconv.ParseInt(c.DefaultQuery("num", "20"), 10, 64)
-	if err != nil {
-		errorResponse(c, err.Error())
+	if err != nil || num <= 0 || num > 1000 {
+		errorResponse(c, "invalid num")
 		return
 	}
 
@@ -967,10 +819,6 @@ func (s *Arseeding) getOrders(c *gin.Context) {
 		})
 	}
 	c.JSON(http.StatusOK, results)
-}
-
-func (s *Arseeding) bundleFees(c *gin.Context) {
-	c.JSON(http.StatusOK, s.bundlePerFeeMap)
 }
 
 func (s *Arseeding) dataRoute(c *gin.Context) {
@@ -1019,7 +867,7 @@ func (s *Arseeding) dataRoute(c *gin.Context) {
 		}
 
 	case schema.ErrLocalNotExist:
-		proxyArweaveGateway(c)
+		s.proxyArweaveGateway(c)
 	default:
 		internalErrorResponse(c, err.Error())
 	}
@@ -1059,13 +907,14 @@ func (s *Arseeding) setManifestUrl(c *gin.Context) {
 }
 
 func setItemData(c *gin.Context, tmpFile *os.File, itemBuf *bytes.Buffer) (size int64, err error) {
-	size, err = io.CopyN(itemBuf, c.Request.Body, schema.AllowStreamMinItemSize+1)
+	body := io.LimitReader(c.Request.Body, schema.SubmitMaxSize+1)
+	size, err = io.CopyN(itemBuf, body, schema.AllowStreamMinItemSize+1)
 	if err != nil && err != io.EOF {
 		return
 	}
 	if size > schema.AllowStreamMinItemSize { // the body size > schema.AllowStreamMinItemSize, need write to tmp file
 
-		size, err = io.Copy(tmpFile, io.MultiReader(itemBuf, c.Request.Body))
+		size, err = io.Copy(tmpFile, io.MultiReader(itemBuf, body))
 		if err != nil {
 			return
 		}
@@ -1260,128 +1109,6 @@ func decFileCnt(tmpFileName string) {
 	tmpFileMapLock.Lock()
 	defer tmpFileMapLock.Unlock()
 	tmpFileMap[tmpFileName] -= 1
-}
-
-func (s *Arseeding) getApiKeyInfo(c *gin.Context) {
-	address := c.Param("address")
-	_, addr, err := account.IDCheck(address)
-	if err != nil {
-		internalErrorResponse(c, err.Error())
-		return
-	}
-
-	detail, err := s.wdb.GetApiKeyDetailByAddress(addr)
-	if err != nil {
-		internalErrorResponse(c, err.Error())
-		return
-	}
-	estimateCapDe := decimal.NewFromInt(0)
-	for symbol, bal := range detail.TokenBalance {
-		balDe, err := decimal.NewFromString(bal.(string))
-		if err != nil {
-			log.Error("decimal.NewFromString(balStr)", "err", err, "bal", bal)
-			continue
-		}
-		perFee := s.GetPerFee(symbol)
-		if perFee == nil {
-			continue
-		}
-		tokCap := decimal.NewFromInt(types.MAX_CHUNK_SIZE).Mul(balDe).DivRound(perFee.Base.Add(perFee.PerChunk), 0)
-		estimateCapDe = estimateCapDe.Add(tokCap)
-	}
-	if estimateCapDe.LessThan(decimal.NewFromInt(types.MAX_CHUNK_SIZE)) {
-		estimateCapDe = decimal.NewFromInt(0)
-	}
-
-	tokens := make(map[string]schema.TokBal)
-	for symbol, bal := range detail.TokenBalance {
-		perFee := s.GetPerFee(symbol)
-		if perFee == nil {
-			log.Error("s.GetPerFee(symbol) not found", "symbol", symbol)
-			continue
-		}
-		tokenTags := s.everpaySdk.SymbolToTagArr(symbol)
-		if len(tokenTags) == 0 {
-			continue
-		}
-		tokens[tokenTags[0]] = schema.TokBal{Symbol: symbol, Decimals: perFee.Decimals, Balance: bal.(string)}
-	}
-
-	c.JSON(http.StatusOK, schema.RespApiKey{
-		EstimateCap: estimateCapDe.String(),
-		Tokens:      tokens,
-	})
-}
-
-func (s *Arseeding) getApiKey(c *gin.Context) {
-	timestamp := c.Param("timestamp")
-	signature := c.Param("signature")
-	timestampNum, err := strconv.ParseInt(timestamp, 10, 64)
-	if err != nil {
-		internalErrorResponse(c, "timestamp incorrect")
-		return
-	}
-	now := time.Now().Unix()
-	if now-timestampNum > 60 { // can not lose 60s
-		internalErrorResponse(c, "timestamp expired")
-		return
-	}
-
-	_, addr, err := goether.Ecrecover(accounts.TextHash([]byte(timestamp)), common.FromHex(signature))
-	if err != nil {
-		internalErrorResponse(c, err.Error())
-		return
-	}
-
-	detail, err := s.wdb.GetApiKeyDetailByAddress(addr.String())
-	if err != nil {
-		internalErrorResponse(c, err.Error())
-		return
-	}
-	c.JSON(http.StatusOK, detail.ApiKey)
-}
-
-func (s *Arseeding) getApikeyDepositRecords(c *gin.Context) {
-	address := c.Param("address")
-	_, addr, err := account.IDCheck(address)
-	if err != nil {
-		internalErrorResponse(c, err.Error())
-		return
-	}
-
-	rawId, err := strconv.ParseInt(c.DefaultQuery("rawId", "0"), 10, 64)
-	if err != nil {
-		errorResponse(c, err.Error())
-		return
-	}
-	num, err := strconv.ParseInt(c.DefaultQuery("num", "20"), 10, 64)
-	if err != nil {
-		errorResponse(c, err.Error())
-		return
-	}
-
-	receiptTxs, err := s.wdb.GetApiKeyDepositRecords(addr, rawId, int(num))
-	if err != nil {
-		internalErrorResponse(c, err.Error())
-		return
-	}
-	respRecords := make([]schema.RespReceiptEverTx, 0, len(receiptTxs))
-	for _, tx := range receiptTxs {
-		perFee := s.GetPerFee(tx.Symbol)
-		if perFee == nil {
-			continue
-		}
-		respRecords = append(respRecords, schema.RespReceiptEverTx{
-			RawId:     tx.RawId,
-			EverHash:  tx.EverHash,
-			Timestamp: tx.Nonce,
-			Symbol:    tx.Symbol,
-			Amount:    tx.Amount,
-			Decimals:  perFee.Decimals,
-		})
-	}
-
-	c.JSON(http.StatusOK, respRecords)
 }
 
 func (s *Arseeding) getRealTimeOrderStatistic(c *gin.Context) {

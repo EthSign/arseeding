@@ -1,9 +1,10 @@
 package schema
 
 import (
+	"time"
+
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
-	"time"
 )
 
 const (
@@ -12,17 +13,8 @@ const (
 	SuccOnChain    = "success"
 	FailedOnChain  = "failed"
 
-	// order payment status
-	UnPayment      = "unpaid"
-	SuccPayment    = "paid"
-	ExpiredPayment = "expired"
-
-	// ReceiptEverTx Status
-	UnSpent   = "unspent"
-	Spent     = "spent"
-	UnRefund  = "unrefund"
-	Refund    = "refunded"
-	RefundErr = "refundErr"
+	// Legacy value for orders eligible for bundling, including v1.0.19 uploads.
+	SuccPayment = "paid"
 
 	MaxPerOnChainSize = 2 * 1024 * 1024 * 1024 // 2 GB
 
@@ -46,35 +38,12 @@ type Order struct {
 	ExpectedBlock      int64  `json:"expectedBlock"`
 
 	PaymentStatus string `gorm:"index:idx0" json:"paymentStatus"` // "unpaid", "paid", "expired"
-	PaymentId     string `json:"paymentId"`                       // everHash
+	PaymentId     string `json:"paymentId"`
 
 	OnChainStatus string `gorm:"index:idx5" json:"onChainStatus"` // "waiting","pending","success","failed"
 	ApiKey        string `gorm:"index:idx2" json:"-"`
 	Sort          bool   `json:"sort"`                     // upload items to arweave by sequence
 	Kafka         bool   `gorm:"index:idx0"  json:"kafka"` // send to kafka
-}
-
-type ReceiptEverTx struct {
-	RawId    uint64 `grom:"primarykey"` // everTx rawId
-	EverHash string `gorm:"unique"`
-	Nonce    int64  // ms
-	Symbol   string
-	TokenTag string
-	From     string
-	Amount   string
-	Data     string
-	Sig      string
-
-	Status string //  "unspent","spent", "unrefund", "refund"
-	ErrMsg string
-}
-
-type TokenPrice struct {
-	Symbol    string `gorm:"primarykey"` // token symbol
-	Decimals  int
-	Price     float64 // unit is USD
-	ManualSet bool    // manual set
-	UpdatedAt time.Time
 }
 
 type OnChainTx struct {

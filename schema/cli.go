@@ -3,13 +3,13 @@ package schema
 type Config struct {
 	RollupKeyPath  string `yaml:"rollupKeyPath"`
 	RollupKeyJSON  string `yaml:"rollupKeyJSON"`
-	Pay            string `yaml:"pay"`
+	NoFeeAPIKey    string `yaml:"noFeeApiKey"`
 	ArNode         string `yaml:"arNode"`
 	CuUrl          string `yaml:"cuUrl"`
 	Mysql          string `yaml:"mysql"`
 	Port           string `yaml:"port"`
 	Manifest       bool   `yaml:"manifest"`
-	NoFee          bool   `yaml:"noFee"`
+	DiscoverPeers  bool   `yaml:"discoverPeers"`
 	BundleInterval int    `yaml:"bundleInterval"`
 	Tags           string `yaml:"tags"`
 

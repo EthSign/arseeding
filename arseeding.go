@@ -3,24 +3,24 @@ package arseeding
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
 	"github.com/everFinance/arseeding/cache"
 	"github.com/everFinance/arseeding/config"
 	"github.com/everFinance/arseeding/rawdb"
 	"github.com/everFinance/arseeding/schema"
 	"github.com/everFinance/arseeding/sdk"
-	"github.com/everFinance/go-everpay/common"
 	"github.com/everFinance/goar"
 	"github.com/everFinance/goar/types"
-	paySdk "github.com/everVision/everpay-kits/sdk"
 	"github.com/gin-gonic/gin"
 	"github.com/go-co-op/gocron"
-	"os"
-	"strings"
-	"sync"
-	"time"
 )
 
-var log = common.NewLog("arseeding")
+var log = slog.With("component", "arseeding")
 
 type Arseeding struct {
 	store           *Store
@@ -38,19 +38,17 @@ type Arseeding struct {
 	KWriters map[string]*KWriter // key: topic
 
 	// ANS-104 bundle
-	arseedCli           *sdk.ArSeedCli
-	everpaySdk          *paySdk.SDK
-	wdb                 *Wdb
-	bundler             *goar.Wallet
-	bundlerItemSigner   *goar.ItemSigner
-	NoFee               bool // if true, means no bundle fee; default false
-	EnableManifest      bool
-	bundlePerFeeMap     map[string]schema.Fee // key: tokenSymbol, val: fee per chunk_size(256KB)
-	paymentExpiredRange int64                 // default
-	expectedRange       int64                 // default 50 block
-	customTags          []types.Tag
-	locker              sync.RWMutex
-	localCache          *cache.Cache
+	arseedCli         *sdk.ArSeedCli
+	wdb               *Wdb
+	bundler           *goar.Wallet
+	bundlerItemSigner *goar.ItemSigner
+	EnableManifest    bool
+	uploadKey         string
+	arNode            string
+	discoverPeers     bool
+	expectedRange     int64 // default 50 block
+	customTags        []types.Tag
+	localCache        *cache.Cache
 }
 
 func loadBundlerWallet(keyPath, keyJSON, arNode string) (*goar.Wallet, error) {
@@ -69,7 +67,7 @@ func loadBundlerWallet(keyPath, keyJSON, arNode string) (*goar.Wallet, error) {
 
 func New(
 	boltDirPath, mySqlDsn string, sqliteDir string, useSqlite bool,
-	arWalletKeyPath, arWalletKeyJSON string, arNode, cuUrl, payUrl string, noFee bool, enableManifest bool,
+	arWalletKeyPath, arWalletKeyJSON string, arNode, cuUrl, uploadKey string, enableManifest, discoverPeers bool,
 	useS3 bool, s3AccKey, s3SecretKey, s3BucketPrefix, s3Region, s3Endpoint string,
 	use4EVER bool, useAliyun bool, aliyunEndpoint, aliyunAccKey, aliyunSecretKey, aliyunPrefix string,
 	useMongoDb bool, mongodbUri string,
@@ -111,45 +109,46 @@ func New(
 	} else {
 		wdb = NewMysqlDb(mySqlDsn)
 	}
-	if err = wdb.Migrate(noFee, enableManifest); err != nil {
+	if err = wdb.Migrate(enableManifest); err != nil {
 		panic(err)
 	}
 	itemSigner, err := goar.NewItemSigner(bundler.Signer)
 	if err != nil {
 		panic(err)
 	}
-	everpaySdk, err := paySdk.New(bundler.Signer, payUrl)
-	if err != nil {
-		panic(err)
-	}
 
 	localArseedUrl := "http://127.0.0.1" + port
 	a := &Arseeding{
-		config:              config.New(mySqlDsn, sqliteDir, useSqlite),
-		store:               KVDb,
-		engine:              gin.Default(),
-		submitLocker:        sync.Mutex{},
-		endOffsetLocker:     sync.Mutex{},
-		arCli:               goar.NewClient(arNode),
-		arnsCli:             NewArNs(cuUrl, ""),
-		taskMg:              jobmg,
-		scheduler:           gocron.NewScheduler(time.UTC),
-		arseedCli:           sdk.New(localArseedUrl),
-		everpaySdk:          everpaySdk,
-		wdb:                 wdb,
-		bundler:             bundler,
-		bundlerItemSigner:   itemSigner,
-		NoFee:               noFee,
-		EnableManifest:      enableManifest,
-		bundlePerFeeMap:     make(map[string]schema.Fee),
-		paymentExpiredRange: schema.DefaultPaymentExpiredRange,
-		expectedRange:       schema.DefaultExpectedRange,
-		customTags:          customTags,
+		config:            config.New(mySqlDsn, sqliteDir, useSqlite),
+		store:             KVDb,
+		engine:            gin.Default(),
+		submitLocker:      sync.Mutex{},
+		endOffsetLocker:   sync.Mutex{},
+		arCli:             goar.NewClient(arNode),
+		taskMg:            jobmg,
+		scheduler:         gocron.NewScheduler(time.UTC),
+		arseedCli:         sdk.New(localArseedUrl),
+		wdb:               wdb,
+		bundler:           bundler,
+		bundlerItemSigner: itemSigner,
+		EnableManifest:    enableManifest,
+		uploadKey:         strings.TrimSpace(uploadKey),
+		arNode:            arNode,
+		discoverPeers:     discoverPeers,
+		expectedRange:     schema.DefaultExpectedRange,
+		customTags:        customTags,
+	}
+
+	if enableManifest && cuUrl != "" {
+		a.arnsCli = NewArNs(cuUrl, "")
 	}
 
 	// init cache
-	peerMap, err := KVDb.LoadPeers()
-	if err != nil {
+	var peerMap map[string]int64
+	if discoverPeers {
+		peerMap, _ = KVDb.LoadPeers()
+	}
+	if peerMap == nil {
 		peerMap = make(map[string]int64)
 	}
 	a.cache = NewCache(a.arCli, peerMap)
@@ -166,11 +165,13 @@ func New(
 		a.KWriters = kwriters
 	}
 
-	localCache, err := cache.NewLocalCache(60 * time.Minute)
-	if err != nil {
-		log.Error("NewLocalCache", "err", err)
+	if a.arnsCli != nil {
+		localCache, err := cache.NewLocalCache(60 * time.Minute)
+		if err != nil {
+			log.Error("NewLocalCache", "err", err)
+		}
+		a.localCache = localCache
 	}
-	a.localCache = localCache
 	return a
 }
 
@@ -187,20 +188,4 @@ func (s *Arseeding) Close() {
 		k.Close()
 	}
 	log.Warn("arseeding closed")
-}
-
-func (s *Arseeding) GetPerFee(tokenSymbol string) *schema.Fee {
-	s.locker.RLock()
-	defer s.locker.RUnlock()
-	perFee, ok := s.bundlePerFeeMap[strings.ToUpper(tokenSymbol)]
-	if !ok {
-		return nil
-	}
-	return &perFee
-}
-
-func (s *Arseeding) SetPerFee(feeMap map[string]schema.Fee) {
-	s.locker.Lock()
-	s.bundlePerFeeMap = feeMap
-	s.locker.Unlock()
 }

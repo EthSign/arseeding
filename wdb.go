@@ -2,19 +2,18 @@ package arseeding
 
 import (
 	"encoding/json"
-	"github.com/everFinance/arseeding/schema"
-	"github.com/everFinance/goar/types"
-	"gorm.io/datatypes"
-	"gorm.io/driver/mysql"
-	"gorm.io/driver/sqlite"
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
-	"gorm.io/gorm/logger"
 	"math"
 	"os"
 	"path"
 	"strings"
 	"time"
+
+	"github.com/everFinance/arseeding/schema"
+	"github.com/everFinance/goar/types"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 const (
@@ -22,7 +21,8 @@ const (
 )
 
 type Wdb struct {
-	Db *gorm.DB
+	Db         *gorm.DB
+	legacyKeys bool
 }
 
 func NewMysqlDb(dsn string) *Wdb {
@@ -55,14 +55,9 @@ func NewSqliteDb(dbDir string) *Wdb {
 
 // when use sqlite,same index name in different table will lead to migrate failed,
 
-func (w *Wdb) Migrate(noFee, enableManifest bool) error {
-	err := w.Db.AutoMigrate(&schema.Order{}, &schema.OnChainTx{}, &schema.AutoApiKey{}, &schema.OrderStatistic{})
-	if err != nil {
-		return err
-	}
-	if !noFee {
-		err = w.Db.AutoMigrate(&schema.TokenPrice{}, &schema.ReceiptEverTx{})
-	}
+func (w *Wdb) Migrate(enableManifest bool) error {
+	w.legacyKeys = w.Db.Migrator().HasTable("api_keys")
+	err := w.Db.AutoMigrate(&schema.Order{}, &schema.OnChainTx{}, &schema.OrderStatistic{})
 	if err != nil {
 		return err
 	}
@@ -76,51 +71,10 @@ func (w *Wdb) InsertOrder(order schema.Order) error {
 	return w.Db.Create(&order).Error
 }
 
-func (w *Wdb) GetUnPaidOrder(itemId string) (schema.Order, error) {
-	res := schema.Order{}
-	err := w.Db.Model(&schema.Order{}).Where("item_id = ? and payment_status = ?", itemId, schema.UnPayment).Last(&res).Error
-	return res, err
-}
-
-func (w *Wdb) GetExpiredOrders() ([]schema.Order, error) {
-	now := time.Now().Unix()
-	ords := make([]schema.Order, 0, 10)
-	err := w.Db.Model(&schema.Order{}).Where("payment_status = ? and payment_expired_time < ?", schema.UnPayment, now).Find(&ords).Error
-	return ords, err
-}
-func (w *Wdb) ExistPaidOrd(itemId string) bool {
-	ord := &schema.Order{}
-	err := w.Db.Model(&schema.Order{}).Where("item_id = ? and payment_status = ?", itemId, schema.SuccPayment).First(ord).Error
-	return err != gorm.ErrRecordNotFound
-}
-
-func (w *Wdb) IsLatestUnpaidOrd(itemId string, CurExpiredTime int64) bool {
-	ord := &schema.Order{}
-	err := w.Db.Model(&schema.Order{}).Where("item_id = ? and payment_status = ? and payment_expired_time > ?", itemId, schema.UnPayment, CurExpiredTime).First(ord).Error
-	return err == gorm.ErrRecordNotFound
-}
-
-func (w *Wdb) UpdateOrdToExpiredStatus(id uint) error {
-	data := make(map[string]interface{})
-	data["payment_status"] = schema.ExpiredPayment
-	data["on_chain_status"] = schema.FailedOnChain
-	return w.Db.Model(&schema.Order{}).Where("id = ?", id).Updates(data).Error
-}
-
-func (w *Wdb) UpdateOrderPay(id uint, everHash string, paymentStatus string, tx *gorm.DB) error {
-	db := w.Db
-	if tx != nil {
-		db = tx
-	}
-	data := make(map[string]interface{})
-	data["payment_status"] = paymentStatus
-	data["payment_id"] = everHash
-	return db.Model(&schema.Order{}).Where("id = ?", id).Updates(data).Error
-}
-
+// Orders created before the sort column existed belong to the regular queue.
 func (w *Wdb) GetNeedOnChainOrders() ([]schema.Order, error) {
 	res := make([]schema.Order, 0)
-	err := w.Db.Model(&schema.Order{}).Where("payment_status = ?  and on_chain_status = ? and sort = ?", schema.SuccPayment, schema.WaitOnChain, false).Limit(2000).Find(&res).Error
+	err := w.Db.Model(&schema.Order{}).Where("payment_status = ?  and on_chain_status = ? and (sort = ? or sort is null)", schema.SuccPayment, schema.WaitOnChain, false).Limit(2000).Find(&res).Error
 	return res, err
 }
 
@@ -150,16 +104,17 @@ func (w *Wdb) GetOrdersBySigner(signer string, cursorId int64, num int) ([]schem
 func (w *Wdb) GetOrdersByApiKey(apiKey string, cursorId int64, pageSize int, sort string) ([]schema.Order, error) {
 	records := make([]schema.Order, 0, pageSize)
 	var err error
+	query := w.Db.Model(&schema.Order{}).Where(w.keyColumn("api_key")+" IN ?", []string{apiKey, uploadKeyID(apiKey)})
 	if strings.ToUpper(sort) == "ASC" {
 		if cursorId <= 0 {
 			cursorId = 0
 		}
-		err = w.Db.Model(&schema.Order{}).Where("api_key = ? and id > ?", apiKey, cursorId).Order("id ASC").Limit(pageSize).Find(&records).Error
+		err = query.Where("id > ?", cursorId).Order("id ASC").Limit(pageSize).Find(&records).Error
 	} else {
 		if cursorId <= 0 {
 			cursorId = math.MaxInt64
 		}
-		err = w.Db.Model(&schema.Order{}).Where("api_key = ? and id < ?", apiKey, cursorId).Order("id DESC").Limit(pageSize).Find(&records).Error
+		err = query.Where("id < ?", cursorId).Order("id DESC").Limit(pageSize).Find(&records).Error
 	}
 	return records, err
 }
@@ -170,61 +125,6 @@ func (w *Wdb) ExistProcessedOrderItem(itemId string) (res schema.Order, exist bo
 		exist = true
 	}
 	return
-}
-
-func (w *Wdb) InsertPrices(tps []schema.TokenPrice) error {
-	return w.Db.Clauses(clause.OnConflict{DoNothing: true}).Create(&tps).Error
-}
-
-func (w *Wdb) UpdatePrice(symbol string, newPrice float64) error {
-	return w.Db.Model(&schema.TokenPrice{}).Where("symbol = ?", symbol).Update("price", newPrice).Error
-}
-
-func (w *Wdb) GetPrices() ([]schema.TokenPrice, error) {
-	res := make([]schema.TokenPrice, 0, 10)
-	err := w.Db.Find(&res).Error
-	return res, err
-}
-
-func (w *Wdb) GetArPrice() (float64, error) {
-	res := schema.TokenPrice{}
-	err := w.Db.Where("symbol = ?", "AR").First(&res).Error
-	return res.Price, err
-}
-
-func (w *Wdb) InsertReceiptTx(tx schema.ReceiptEverTx) error {
-	return w.Db.Clauses(clause.OnConflict{DoNothing: true}).Create(&tx).Error
-}
-
-func (w *Wdb) GetLastEverRawId() (uint64, error) {
-	tx := schema.ReceiptEverTx{}
-	err := w.Db.Model(&schema.ReceiptEverTx{}).Last(&tx).Error
-	if err == gorm.ErrRecordNotFound {
-		return 0, nil
-	}
-	return tx.RawId, err
-}
-
-func (w *Wdb) GetReceiptsByStatus(status string) ([]schema.ReceiptEverTx, error) {
-	res := make([]schema.ReceiptEverTx, 0)
-	timestamp := time.Now().UnixMilli() - 24*60*60*1000 // latest 1 day
-	err := w.Db.Model(&schema.ReceiptEverTx{}).Where("status = ? and nonce > ?", status, timestamp).Find(&res).Error
-	return res, err
-}
-
-func (w *Wdb) UpdateReceiptStatus(rawId uint64, status string, tx *gorm.DB) error {
-	db := w.Db
-	if tx != nil {
-		db = tx
-	}
-	return db.Model(&schema.ReceiptEverTx{}).Where("raw_id = ?", rawId).Update("status", status).Error
-}
-
-func (w *Wdb) UpdateRefundErr(rawId uint64, errMsg string) error {
-	data := make(map[string]interface{})
-	data["status"] = schema.RefundErr
-	data["err_msg"] = errMsg
-	return w.Db.Model(&schema.ReceiptEverTx{}).Where("raw_id = ?", rawId).Updates(data).Error
 }
 
 func (w *Wdb) InsertArTx(tx schema.OnChainTx) error {
@@ -283,39 +183,6 @@ func (w *Wdb) GetManifestId(mfUrl string) (string, error) {
 
 func (w *Wdb) DelManifest(id string) error {
 	return w.Db.Where("manifest_id = ?", id).Delete(&schema.Manifest{}).Error
-}
-
-func (w *Wdb) InsertApiKey(ak schema.AutoApiKey) error {
-	return w.Db.Create(&ak).Error
-}
-
-func (w *Wdb) GetApiKeyDetail(key string) (schema.AutoApiKey, error) {
-	res := schema.AutoApiKey{}
-	err := w.Db.Model(&schema.AutoApiKey{}).Where("api_key = ?", key).First(&res).Error
-	return res, err
-}
-
-func (w *Wdb) GetApiKeyDetailByAddress(addr string) (res schema.AutoApiKey, err error) {
-	err = w.Db.Model(&schema.AutoApiKey{}).Where("address = ?", addr).First(&res).Error
-	return
-}
-
-func (w *Wdb) ExistApikey(addr string) (bool, schema.AutoApiKey) {
-	apikey, err := w.GetApiKeyDetailByAddress(addr)
-	return err == nil, apikey
-}
-
-func (w *Wdb) UpdateApikeyTokenBal(addr string, newTokBal datatypes.JSONMap) error {
-	return w.Db.Model(&schema.AutoApiKey{}).Where("address = ?", addr).Update("token_balance", newTokBal).Error
-}
-
-func (w *Wdb) GetApiKeyDepositRecords(addr string, cursorId int64, num int) ([]schema.ReceiptEverTx, error) {
-	if cursorId <= 0 {
-		cursorId = math.MaxInt64
-	}
-	records := make([]schema.ReceiptEverTx, 0, num)
-	err := w.Db.Model(&schema.ReceiptEverTx{}).Where("raw_id < ? and `from` = ? and JSON_VALID(`data`) = 1 and JSON_CONTAINS(`data`, JSON_OBJECT('action', 'apikeyPayment')) = 1", cursorId, addr).Order("raw_id DESC").Limit(num).Find(&records).Error
-	return records, err
 }
 
 func (w *Wdb) GetOrderRealTimeStatistic() ([]byte, error) {

@@ -14,7 +14,6 @@ func (c *Config) updateFee() {
 		return
 	}
 	c.speedTxFee = fee.SpeedTxFee
-	c.bundleServeFee = fee.BundleServeFee
 }
 
 func (c *Config) updateIPWhiteList() {

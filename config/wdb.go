@@ -1,21 +1,22 @@
 package config
 
 import (
+	"log/slog"
+	"os"
+	"path"
+
 	"github.com/everFinance/arseeding/config/schema"
-	"github.com/everFinance/go-everpay/common"
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
-	"os"
-	"path"
 )
 
 const (
 	sqliteName = "seed.sqlite"
 )
 
-var log = common.NewLog("config")
+var log = slog.With("component", "config")
 
 type Wdb struct {
 	Db *gorm.DB
@@ -66,8 +67,7 @@ func (w *Wdb) GetFee() (fee schema.FeeConfig, err error) {
 	err = w.Db.First(&fee).Error
 	if err == gorm.ErrRecordNotFound {
 		fee = schema.FeeConfig{
-			SpeedTxFee:     0,
-			BundleServeFee: 0,
+			SpeedTxFee: 0,
 		}
 		return fee, nil
 	}

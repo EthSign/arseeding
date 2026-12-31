@@ -5,8 +5,9 @@ package cmd
 
 import (
 	"fmt"
-	"github.com/everFinance/arseeding/schema"
 	"os"
+
+	"github.com/everFinance/arseeding/schema"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -64,6 +65,8 @@ func initConfig() {
 	viper.AutomaticEnv() // read in environment variables that match
 	viper.MustBindEnv("rollupKeyPath", "KEY_PATH")
 	viper.MustBindEnv("rollupKeyJSON", "KEY_JSON")
+	viper.MustBindEnv("noFeeApiKey", "NO_FEE_API_KEY")
+	viper.MustBindEnv("discoverPeers", "DISCOVER_PEERS")
 
 	// If a cfg file is found, read it in.
 	if err := viper.ReadInConfig(); err == nil {

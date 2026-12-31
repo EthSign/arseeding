@@ -2,13 +2,14 @@ package main
 
 import (
 	"encoding/json"
-	"github.com/everFinance/arseeding"
-	"github.com/everFinance/arseeding/common"
-	"github.com/everFinance/goar/types"
 	"log"
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/everFinance/arseeding"
+	"github.com/everFinance/arseeding/common"
+	"github.com/everFinance/goar/types"
 
 	_ "github.com/mkevac/debugcharts"
 	"github.com/urfave/cli/v2"
@@ -32,10 +33,11 @@ func newApp() *cli.App {
 			&cli.StringFlag{Name: "key_path", Value: "./data/bundler-keyfile.json", Usage: "Arweave wallet file used when key_json is blank", EnvVars: []string{"KEY_PATH"}},
 			&cli.StringFlag{Name: "key_json", Usage: "Arweave private JWK JSON (overrides key_path)", EnvVars: []string{"KEY_JSON"}},
 			&cli.StringFlag{Name: "ar_node", Value: "https://arweave.net", EnvVars: []string{"AR_NODE"}},
-			&cli.StringFlag{Name: "cu_url", Value: "https://cu.ar-io.dev", Usage: "aos cu url", EnvVars: []string{"CU_URL"}},
-			&cli.StringFlag{Name: "pay", Value: "https://api-dev.everpay.io", Usage: "pay url", EnvVars: []string{"PAY"}},
-			&cli.BoolFlag{Name: "no_fee", Value: false, EnvVars: []string{"NO_FEE"}},
-			&cli.BoolFlag{Name: "manifest", Value: true, EnvVars: []string{"MANIFEST"}},
+			&cli.StringFlag{Name: "cu_url", Value: "", Usage: "aos cu url", EnvVars: []string{"CU_URL"}},
+			&cli.StringFlag{Name: "no_fee_api_key", Usage: "private upload API key", EnvVars: []string{"NO_FEE_API_KEY"}},
+			&cli.BoolFlag{Name: "no_fee", Hidden: true, Usage: "deprecated, ignored"},
+			&cli.BoolFlag{Name: "discover_peers", Usage: "discover and contact additional Arweave peers", EnvVars: []string{"DISCOVER_PEERS"}},
+			&cli.BoolFlag{Name: "manifest", Value: false, EnvVars: []string{"MANIFEST"}},
 			&cli.IntFlag{Name: "bundle_interval", Value: 120, Usage: "bundle tx on chain time interval(seconds)", EnvVars: []string{"BUNDLE_INTERVAL"}},
 
 			&cli.BoolFlag{Name: "use_s3", Value: false, Usage: "run with s3 store", EnvVars: []string{"USE_S3"}},
@@ -56,11 +58,11 @@ func newApp() *cli.App {
 			&cli.StringFlag{Name: "mongodb_uri", Value: "mongodb://user:password@localhost:27017", Usage: "mongo uri", EnvVars: []string{"MONGODB_URI"}},
 
 			&cli.StringFlag{Name: "port", Value: ":8080", EnvVars: []string{"PORT"}},
-			&cli.StringFlag{Name: "tags", Value: `{"Community":"PermaDAO","Website":"permadao.com"}`, EnvVars: []string{"TAGS"}},
+			&cli.StringFlag{Name: "tags", Value: "{}", EnvVars: []string{"TAGS"}},
 
 			// kafka
 			&cli.BoolFlag{Name: "use_kafka", Value: false, Usage: "kafka used", EnvVars: []string{"USE_KAFKA"}},
-			&cli.StringFlag{Name: "kafka_uri", Value: "34.220.174.25:9092", Usage: "kafka uri", EnvVars: []string{"KAFKA_URI"}},
+			&cli.StringFlag{Name: "kafka_uri", Value: "", Usage: "kafka uri", EnvVars: []string{"KAFKA_URI"}},
 			// &cli.StringFlag{Name: "kafka_uri", Value: "kafka.corp.knn3.xyz:19092", Usage: "kafka uri", EnvVars: []string{"KAFKA_URI"}},
 		},
 		Action: run,
@@ -86,7 +88,7 @@ func run(c *cli.Context) error {
 
 	s := arseeding.New(
 		c.String("db_dir"), c.String("mysql"), c.String("sqlite_dir"), c.Bool("use_sqlite"),
-		c.String("key_path"), c.String("key_json"), c.String("ar_node"), c.String("cu_url"), c.String("pay"), c.Bool("no_fee"), c.Bool("manifest"),
+		c.String("key_path"), c.String("key_json"), c.String("ar_node"), c.String("cu_url"), c.String("no_fee_api_key"), c.Bool("manifest"), c.Bool("discover_peers"),
 		c.Bool("use_s3"), c.String("s3_acc_key"), c.String("s3_secret_key"), c.String("s3_prefix"), c.String("s3_region"), c.String("s3_endpoint"),
 		c.Bool("use_4ever"), c.Bool("use_aliyun"), c.String("aliyun_endpoint"), c.String("aliyun_acc_key"), c.String("aliyun_secret_key"), c.String("aliyun_prefix"),
 		c.Bool("use_mongodb"), c.String("mongodb_uri"),
