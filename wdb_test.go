@@ -18,6 +18,7 @@ func TestLegacyQueue(t *testing.T) {
 	require.NoError(t, w.Db.Exec("INSERT INTO token_prices VALUES ('AR')").Error)
 	for range 2 {
 		require.NoError(t, w.Migrate(false))
+		require.False(t, w.Db.Migrator().HasIndex(&schema.Order{}, "idx5"))
 		orders, err := w.GetNeedOnChainOrders()
 		require.NoError(t, err)
 		require.Len(t, orders, 1)

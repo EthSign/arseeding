@@ -50,8 +50,6 @@ func NewSqliteDb(dbDir string) *Wdb {
 
 }
 
-// when use sqlite,same index name in different table will lead to migrate failed,
-
 func (w *Wdb) Migrate(enableManifest bool) error {
 	w.legacyKeys = w.Db.Migrator().HasTable("api_keys")
 	err := w.Db.AutoMigrate(&schema.Order{}, &schema.OnChainTx{})
