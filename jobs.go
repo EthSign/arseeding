@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -346,7 +347,7 @@ func (s *Arseeding) onChainBundleTx(itemIds []string) (arTx types.Transaction, o
 
 	arTxtags := []types.Tag{
 		{Name: "App-Name", Value: "arseeding"},
-		{Name: "App-Version", Value: "1.0.0"},
+		{Name: "App-Version", Value: strings.TrimPrefix(Version, "v")},
 		{Name: "Action", Value: "Bundle"},
 	}
 

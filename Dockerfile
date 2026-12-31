@@ -3,7 +3,10 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=1 go build -mod=readonly -trimpath -o /out/arseeding ./cmd
+ARG VERSION=dev
+RUN CGO_ENABLED=1 go build -mod=readonly -trimpath \
+    -ldflags="-X github.com/everFinance/arseeding.Version=${VERSION}" \
+    -o /out/arseeding ./cmd
 
 FROM debian:trixie-slim
 WORKDIR /app

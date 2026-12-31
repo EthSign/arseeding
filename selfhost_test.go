@@ -106,6 +106,9 @@ func TestSelfHostedUpload(t *testing.T) {
 	const key = "CaseSensitive"
 	data := []byte(`{"hello":"world"}`)
 	require.Equal(t, 400, request("POST", path, key, data).Code)
+	var info struct{ Version string }
+	require.NoError(t, json.Unmarshal(request("GET", "/", "", nil).Body.Bytes(), &info))
+	require.Equal(t, Version, info.Version)
 	require.Empty(t, s.cache.GetPeers())
 	require.Equal(t, []string{node.URL}, s.broadcastTargets())
 	require.Equal(t, "from configured node", request("GET", "/tx/missing", key, nil).Body.String())
@@ -179,6 +182,7 @@ func TestSelfHostedUpload(t *testing.T) {
 	tags, err := utils.TagsDecode(tx.Tags)
 	require.NoError(t, err)
 	require.Equal(t, "Bundle", getTagValue(tags, "Action"))
+	require.Equal(t, strings.TrimPrefix(Version, "v"), getTagValue(tags, "App-Version"))
 	require.Empty(t, getTagValue(tags, "Contract"))
 	require.Empty(t, getTagValue(tags, "Input"))
 	pending, err := s.wdb.GetArTxByStatus("pending")

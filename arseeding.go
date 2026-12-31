@@ -20,6 +20,9 @@ import (
 	"github.com/go-co-op/gocron"
 )
 
+// Version is set to the Git release tag at build time.
+var Version = "dev"
+
 var log = slog.With("component", "arseeding")
 
 type Arseeding struct {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/everFinance/arseeding"
 	"github.com/everFinance/arseeding/schema"
 
 	"github.com/spf13/cobra"
@@ -21,7 +22,7 @@ var rootCmd = &cobra.Command{
 	Use:     "arseeding",
 	Short:   "arseeding",
 	Long:    `arseeding`,
-	Version: "v1.2.5",
+	Version: arseeding.Version,
 	// Uncomment the following line if your bare application
 	// has an action associated with it:
 	// Run: func(cmd *cobra.Command, args []string) { },

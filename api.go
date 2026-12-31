@@ -112,7 +112,7 @@ func (s *Arseeding) runAPI(port string) {
 func (s *Arseeding) arseedInfo(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"Name":          "Arseeding",
-		"Version":       "v1.2.0",
+		"Version":       Version,
 		"Documentation": "https://github.com/EthSign/arseeding",
 		"ConcurrentNum": s.config.Param.ChunkConcurrentNum,
 	})
