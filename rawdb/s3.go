@@ -2,20 +2,24 @@ package rawdb
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"reflect"
+	"strings"
+
 	"github.com/aws/aws-sdk-go/aws"
+	"github.com/aws/aws-sdk-go/aws/awserr"
 	"github.com/aws/aws-sdk-go/aws/credentials"
 	"github.com/aws/aws-sdk-go/aws/session"
 	"github.com/aws/aws-sdk-go/service/s3"
 	"github.com/aws/aws-sdk-go/service/s3/s3iface"
 	"github.com/aws/aws-sdk-go/service/s3/s3manager"
 	"github.com/everFinance/arseeding/schema"
-	"io"
-	"net"
-	"net/url"
-	"os"
-	"reflect"
-	"strings"
 )
 
 const (
@@ -121,13 +125,14 @@ func (s *S3DB) GetStream(bucket, key string) (data *os.File, err error) {
 
 func (s *S3DB) GetAllKey(bucket string) (keys []string, err error) {
 	bkt := getS3Bucket(s.bucketPrefix, bucket)
-	resp, err := s.s3Api.ListObjectsV2(&s3.ListObjectsV2Input{Bucket: aws.String(bkt)})
+	err = s.s3Api.ListObjectsV2Pages(&s3.ListObjectsV2Input{Bucket: aws.String(bkt)}, func(page *s3.ListObjectsV2Output, last bool) bool {
+		for _, item := range page.Contents {
+			keys = append(keys, aws.StringValue(item.Key))
+		}
+		return !last
+	})
 	if err != nil {
-		return
-	}
-	keys = make([]string, 0)
-	for _, item := range resp.Contents {
-		keys = append(keys, *item.Key)
+		return nil, err
 	}
 	if len(keys) == 0 {
 		err = schema.ErrNotExist
@@ -169,13 +174,35 @@ func createS3Bucket(svc s3iface.S3API, prefix string) error {
 		schema.StatisticBucket,
 	}
 	for _, bucketName := range bucketNames {
-		s3Bkt := getS3Bucket(prefix, bucketName) // s3 bucket name only accept lower case
-		_, err := svc.CreateBucket(&s3.CreateBucketInput{Bucket: aws.String(s3Bkt)})
-		if err != nil && !strings.Contains(err.Error(), "BucketAlreadyOwnedByYou") {
-			return err
+		name := getS3Bucket(prefix, bucketName)
+		// Recreating an existing bucket in us-east-1 can reset its ACL.
+		_, err := svc.HeadBucket(&s3.HeadBucketInput{Bucket: aws.String(name)})
+		if err == nil {
+			continue
+		}
+		if !isS3BucketMissing(err) {
+			return fmt.Errorf("HeadBucket %q: %w", name, err)
+		}
+
+		_, err = svc.CreateBucket(&s3.CreateBucketInput{Bucket: aws.String(name)})
+		if err != nil {
+			// Another instance may have created the bucket after our check.
+			var awsErr awserr.Error
+			if !errors.As(err, &awsErr) || awsErr.Code() != s3.ErrCodeBucketAlreadyOwnedByYou {
+				return fmt.Errorf("CreateBucket %q: %w", name, err)
+			}
 		}
 	}
 	return nil
+}
+
+func isS3BucketMissing(err error) bool {
+	var failure awserr.RequestFailure
+	if errors.As(err, &failure) {
+		return failure.StatusCode() == http.StatusNotFound
+	}
+	var awsErr awserr.Error
+	return errors.As(err, &awsErr) && (awsErr.Code() == s3.ErrCodeNoSuchBucket || awsErr.Code() == "NotFound")
 }
 
 func getS3Bucket(prefix, bktName string) string {
