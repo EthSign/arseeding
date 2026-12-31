@@ -2,11 +2,6 @@ package sdk
 
 import (
 	"encoding/json"
-	seedSchema "github.com/everFinance/arseeding/schema"
-	"github.com/everFinance/arseeding/sdk/schema"
-	"github.com/everFinance/goar/types"
-	paySchema "github.com/everVision/everpay-kits/schema"
-	"github.com/panjf2000/ants/v2"
 	"io/ioutil"
 	"mime"
 	"os"
@@ -14,33 +9,24 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	seedSchema "github.com/everFinance/arseeding/schema"
+	"github.com/everFinance/arseeding/sdk/schema"
+	"github.com/everFinance/goar/types"
+	"github.com/panjf2000/ants/v2"
 )
 
-func (s *SDK) UploadFolder(rootPath string, batchSize int, indexFile string, currency string) (orders []*seedSchema.RespOrder, manifestId string, err error) {
-	orders, manifestId, err = s.uploadFolder(rootPath, batchSize, indexFile, currency, "", false)
+func (s *SDK) UploadFolder(rootPath string, batchSize int, indexFile string, apiKey string) (orders []*seedSchema.RespOrder, manifestId string, err error) {
+	orders, manifestId, err = s.uploadFolder(rootPath, batchSize, indexFile, apiKey, false)
 	return
 }
 
-func (s *SDK) UploadFolderAndPay(rootPath string, batchSize int, indexFile string, currency string) (orders []*seedSchema.RespOrder, manifestId string, everTxs []*paySchema.Transaction, err error) {
-	orders, manifestId, err = s.uploadFolder(rootPath, batchSize, indexFile, currency, "", false)
-	if err != nil {
-		return
-	}
-	everTxs, err = s.BatchPayOrders(orders, nil)
+func (s *SDK) UploadFolderWithSequence(rootPath string, batchSize int, indexFile string, apiKey string) (orders []*seedSchema.RespOrder, manifestId string, err error) {
+	orders, manifestId, err = s.uploadFolder(rootPath, batchSize, indexFile, apiKey, true)
 	return
 }
 
-func (s *SDK) UploadFolderWithNoFee(rootPath string, batchSize int, indexFile string, noFeeApikey string) (orders []*seedSchema.RespOrder, manifestId string, err error) {
-	orders, manifestId, err = s.uploadFolder(rootPath, batchSize, indexFile, "", noFeeApikey, false)
-	return
-}
-
-func (s *SDK) UploadFolderWithSequence(rootPath string, batchSize int, indexFile string, noFeeApikey string) (orders []*seedSchema.RespOrder, manifestId string, err error) {
-	orders, manifestId, err = s.uploadFolder(rootPath, batchSize, indexFile, "", noFeeApikey, true)
-	return
-}
-
-func (s *SDK) uploadFolder(rootPath string, batchSize int, indexFile string, currency string, noFeeApikey string, needSequence bool) ([]*seedSchema.RespOrder, string, error) {
+func (s *SDK) uploadFolder(rootPath string, batchSize int, indexFile string, apiKey string, needSequence bool) ([]*seedSchema.RespOrder, string, error) {
 	if indexFile == "" {
 		indexFile = "index.html"
 	}
@@ -80,10 +66,10 @@ func (s *SDK) uploadFolder(rootPath string, batchSize int, indexFile string, cur
 		filePath := path.Join(rootPath, fp)
 
 		tags := []types.Tag{
-			{"Content-Type", mime.TypeByExtension(filepath.Ext(filePath))},
+			{Name: "Content-Type", Value: mime.TypeByExtension(filepath.Ext(filePath))},
 		}
 		// bundle item and send to arseeding
-		order, err := s.SendData(data, currency, noFeeApikey, &schema.OptionItem{Tags: tags}, needSequence)
+		order, err := s.SendData(data, apiKey, &schema.OptionItem{Tags: tags}, needSequence)
 		if err != nil {
 			panic(err)
 		}
@@ -112,7 +98,7 @@ func (s *SDK) uploadFolder(rootPath string, batchSize int, indexFile string, cur
 	if err != nil {
 		return nil, "", err
 	}
-	order, err := s.SendData(manifestFileBy, currency, noFeeApikey, &schema.OptionItem{
+	order, err := s.SendData(manifestFileBy, apiKey, &schema.OptionItem{
 		Tags: []types.Tag{{Name: "Type", Value: "manifest"}, {Name: "Content-Type", Value: "application/x.arweave-manifest+json"}},
 	}, needSequence)
 	if err != nil {
