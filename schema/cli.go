@@ -17,8 +17,6 @@ type Config struct {
 	S3KV      S3KV      `yaml:"s3KV"`
 	AliyunKV  AliyunKV  `yaml:"aliyunKV"`
 	MongoDBKV MongoDBKV `yaml:"mongoDBKV"`
-
-	Kafka Kafka `yaml:"kafka"`
 }
 
 type S3KV struct {
@@ -42,9 +40,4 @@ type AliyunKV struct {
 type MongoDBKV struct {
 	UseMongoDB bool   `yaml:"useMongoDB"`
 	Uri        string `yaml:"uri"`
-}
-
-type Kafka struct {
-	Start bool   `yaml:"start"`
-	Uri   string `yaml:"uri"`
 }

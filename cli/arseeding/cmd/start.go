@@ -112,8 +112,7 @@ func runServer() {
 		cfg.S3KV.UseS3, cfg.S3KV.AccKey, cfg.S3KV.SecretKey, cfg.S3KV.Prefix, cfg.S3KV.Region, cfg.S3KV.Endpoint, cfg.S3KV.User4Ever,
 		cfg.AliyunKV.UseAliyun, cfg.AliyunKV.Endpoint, cfg.AliyunKV.AccKey, cfg.AliyunKV.SecretKey, cfg.AliyunKV.Prefix,
 		cfg.MongoDBKV.UseMongoDB, cfg.MongoDBKV.Uri,
-		cfg.Port, customTags,
-		cfg.Kafka.Start, cfg.Kafka.Uri)
+		cfg.Port, customTags)
 
 	m.Run(cfg.Port, cfg.BundleInterval)
 

@@ -77,7 +77,7 @@ func TestSelfHostedUpload(t *testing.T) {
 	boltDir := filepath.Join(root, "bolt")
 	start := func(key string) *Arseeding {
 		service := New(boltDir, "", sqlDir, true, "", string(wallet), node.URL, "", key, false, false,
-			false, "", "", "", "", "", false, false, "", "", "", "", false, "", ":8080", nil, false, "")
+			false, "", "", "", "", "", false, false, "", "", "", "", false, "", ":8080", nil)
 		service.registerRoutes()
 		return service
 	}
@@ -111,6 +111,10 @@ func TestSelfHostedUpload(t *testing.T) {
 	require.Equal(t, "from configured node", request("GET", "/tx/missing", key, nil).Body.String())
 	for _, table := range []string{"token_prices", "receipt_ever_txes", "auto_api_keys", "api_keys", "order_statistics"} {
 		require.False(t, s.wdb.Db.Migrator().HasTable(table), table)
+	}
+	require.False(t, s.wdb.Db.Migrator().HasColumn(&schema.Order{}, "kafka"))
+	for _, column := range []string{"kafka", "block_id", "block_height"} {
+		require.False(t, s.wdb.Db.Migrator().HasColumn(&schema.OnChainTx{}, column), column)
 	}
 	for _, route := range []string{"/statistic/realtime", "/statistic/range"} {
 		require.Equal(t, http.StatusNotFound, request("GET", route, "", nil).Code, route)
@@ -182,6 +186,10 @@ func TestSelfHostedUpload(t *testing.T) {
 	require.Len(t, pending, 1)
 	require.Equal(t, tx.ID, pending[0].ArId)
 	s.watchArTx()
+	confirmedTxs, err := s.wdb.GetArTxByStatus(schema.SuccOnChain)
+	require.NoError(t, err)
+	require.Len(t, confirmedTxs, 1)
+	require.Equal(t, tx.ID, confirmedTxs[0].ArId)
 	var confirmed schema.Order
 	require.NoError(t, s.wdb.Db.Where("item_id = ?", id).First(&confirmed).Error)
 	require.Equal(t, "success", confirmed.OnChainStatus)

@@ -33,9 +33,8 @@ type Arseeding struct {
 	scheduler *gocron.Scheduler
 	arnsCli   *ArNs
 
-	cache    *Cache
-	config   *config.Config
-	KWriters map[string]*KWriter // key: topic
+	cache  *Cache
+	config *config.Config
 
 	// ANS-104 bundle
 	arseedCli         *sdk.ArSeedCli
@@ -71,7 +70,7 @@ func New(
 	useS3 bool, s3AccKey, s3SecretKey, s3BucketPrefix, s3Region, s3Endpoint string,
 	use4EVER bool, useAliyun bool, aliyunEndpoint, aliyunAccKey, aliyunSecretKey, aliyunPrefix string,
 	useMongoDb bool, mongodbUri string,
-	port string, customTags []types.Tag, useKafka bool, kafkaUri string,
+	port string, customTags []types.Tag,
 ) *Arseeding {
 	bundler, err := loadBundlerWallet(arWalletKeyPath, arWalletKeyJSON, arNode)
 	if err != nil {
@@ -156,15 +155,6 @@ func New(
 		panic(err)
 	}
 
-	if useKafka {
-		kwriters, err := NewKWriters(kafkaUri)
-		if err != nil {
-			log.Error("NewKWriters(kafkaUri)", "err", err)
-			panic(err)
-		}
-		a.KWriters = kwriters
-	}
-
 	if a.arnsCli != nil {
 		localCache, err := cache.NewLocalCache(60 * time.Minute)
 		if err != nil {
@@ -184,8 +174,5 @@ func (s *Arseeding) Run(port string, bundleInterval int) {
 
 func (s *Arseeding) Close() {
 	s.store.Close()
-	for _, k := range s.KWriters {
-		k.Close()
-	}
 	log.Warn("arseeding closed")
 }

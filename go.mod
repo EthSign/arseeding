@@ -36,7 +36,6 @@ require (
 	github.com/allegro/bigcache/v3 v3.1.0
 	github.com/permadao/goao v0.2.0
 	github.com/permadao/goar v0.0.0-20240801065541-f16eb55d565c
-	github.com/segmentio/kafka-go v0.4.40
 	github.com/spf13/cobra v1.5.0
 	github.com/spf13/viper v1.18.2
 	go.mongodb.org/mongo-driver v1.11.4
@@ -93,7 +92,6 @@ require (
 	github.com/modern-go/reflect2 v1.0.2 // indirect
 	github.com/montanaflynn/stats v0.0.0-20171201202039-1bf9dbcd8cbe // indirect
 	github.com/pelletier/go-toml/v2 v2.1.0 // indirect
-	github.com/pierrec/lz4/v4 v4.1.15 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect
 	github.com/prometheus/client_model v0.2.1-0.20210607210712-147c58e9608a // indirect
