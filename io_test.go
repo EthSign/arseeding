@@ -1,11 +1,13 @@
 package arseeding
 
 import (
-	"github.com/everFinance/goar/utils"
-	"github.com/stretchr/testify/assert"
-	"io/ioutil"
+	"io"
 	"os"
 	"testing"
+
+	"github.com/everFinance/goar/utils"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestTempFile(t *testing.T) {
@@ -19,21 +21,23 @@ func TestTempFile(t *testing.T) {
 }
 
 func TestDataSizeByStream(t *testing.T) {
-	itembinary, err := ioutil.ReadFile("test.item")
-	assert.NoError(t, err)
-	item0, err := utils.DecodeBundleItem(itembinary)
-	assert.NoError(t, err)
-	assert.Equal(t, item0.DataReader, nil)
+	itemBinary, err := os.ReadFile("test.item")
+	require.NoError(t, err)
+	item, err := utils.DecodeBundleItem(itemBinary)
+	require.NoError(t, err)
+	require.Nil(t, item.DataReader)
+	want, err := utils.Base64Decode(item.Data)
+	require.NoError(t, err)
+
 	binaryStream, err := os.Open("test.item")
+	require.NoError(t, err)
 	defer binaryStream.Close()
-	assert.NoError(t, err)
-	item1, err := utils.DecodeBundleItemStream(binaryStream)
-	assert.NoError(t, err)
-	dataStartCursor, err := item1.DataReader.Seek(0, 1)
-	assert.NoError(t, err)
-	fileInfo, err := item1.DataReader.Stat()
-	assert.NoError(t, err)
-	dataBy, err := utils.Base64Decode(item0.Data)
-	assert.NoError(t, err)
-	assert.Equal(t, int64(len(dataBy)), fileInfo.Size()-dataStartCursor)
+	streamed, err := utils.DecodeBundleItemStream(binaryStream)
+	require.NoError(t, err)
+	require.NotNil(t, streamed.DataReader)
+	defer os.Remove(streamed.DataReader.Name())
+	defer streamed.DataReader.Close()
+	got, err := io.ReadAll(streamed.DataReader)
+	require.NoError(t, err)
+	require.Equal(t, want, got)
 }
