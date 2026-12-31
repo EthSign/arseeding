@@ -10,4 +10,4 @@ WORKDIR /app
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/arseeding ./build/arseeding
 EXPOSE 8080
-CMD ["./build/arseeding"]
+ENTRYPOINT ["/app/build/arseeding"]

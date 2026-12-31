@@ -16,7 +16,12 @@ import (
 )
 
 func main() {
-	if err := newApp().Run(os.Args); err != nil {
+	args := os.Args
+	// v1.0.19 deployments may pass "arseeding" after the image name.
+	if len(args) > 1 && args[1] == "arseeding" {
+		args = args[1:]
+	}
+	if err := newApp().Run(args); err != nil {
 		log.Fatal(err)
 	}
 }
