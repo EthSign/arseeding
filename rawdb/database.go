@@ -1,11 +1,11 @@
 package rawdb
 
 import (
-	"github.com/everFinance/go-everpay/common"
+	"log/slog"
 	"os"
 )
 
-var log = common.NewLog("arseeding")
+var log = slog.With("component", "arseeding")
 
 type KeyValueDB interface {
 	Put(bucket, key string, value interface{}) (err error)

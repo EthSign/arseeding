@@ -3,16 +3,17 @@ package example
 import (
 	"errors"
 	"fmt"
-	"github.com/everFinance/arseeding/schema"
-	"github.com/everFinance/arseeding/sdk"
-	"github.com/everFinance/go-everpay/common"
-	"github.com/panjf2000/ants/v2"
-	"gopkg.in/h2non/gentleman.v2"
+	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/everFinance/arseeding/schema"
+	"github.com/everFinance/arseeding/sdk"
+	"github.com/panjf2000/ants/v2"
+	"gopkg.in/h2non/gentleman.v2"
 )
 
-var log = common.NewLog("example")
+var log = slog.With("component", "example")
 
 func MustBatchSyncTxIds(txIds []string, seedCli *sdk.ArSeedCli) (successTxIds []string) {
 	var wg sync.WaitGroup

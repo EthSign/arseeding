@@ -2,12 +2,13 @@ package argraphql
 
 import (
 	"context"
-	"github.com/Khan/genqlient/graphql"
-	"github.com/everFinance/go-everpay/common"
+	"log/slog"
 	"net/http"
+
+	"github.com/Khan/genqlient/graphql"
 )
 
-var logger = common.NewLog("arseeding")
+var logger = slog.With("component", "arseeding")
 
 type ARGraphQL struct {
 	Client graphql.Client
