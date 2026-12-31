@@ -79,7 +79,7 @@ To run a published version, skip the local build and substitute `ghcr.io/ethsign
 
 The workflow embeds the Git tag in the binary. For release `2.0.0`, the `Version` field of `GET /` and both CLI entry points with `--version` report `v2.0.0`. The bundle's `App-Version` tag uses `2.0.0`. Local builds report `dev` by default. To test a specific version, run `docker build --build-arg VERSION=v2.0.0-rc.1 -t arseeding:local .` and `docker run --rm arseeding:local --version`.
 
-Supply the wallet at runtime. If `USE_S3=true`, also supply `S3_ACC_KEY` and `S3_SECRET_KEY` at runtime. The image has no default S3 credentials.
+Supply the wallet at runtime. For S3, choose [an ECS task role or static credentials](#s3-credentials-and-ecs-task-roles).
 
 ### Configuration and storage
 
@@ -112,21 +112,41 @@ A nonblank JSON value takes precedence over the file path, even an explicit `--k
 | `USE_SQLITE` | `false` | Use SQLite in place of the default MySQL connection configured by the `MYSQL` DSN |
 | `SQLITE_DIR` | `./data/sqlite` | Directory for the SQLite database `seed.sqlite` |
 | `DB_DIR` | `./data/bolt` | Directory for the BoltDB database `seed.db` |
+| `USE_S3` | `false` | Store objects and tasks in S3 |
+| `S3_REGION` | `ap-northeast-1` | Region of the S3 buckets |
+| `S3_PREFIX` | `arseed` | Bucket name prefix. Keep the original value when migrating |
+| `S3_ACC_KEY`, `S3_SECRET_KEY` | Unset | Optional static credential pair. Omit both to use the AWS SDK credential chain |
 | `BUNDLE_INTERVAL` | `120` | Seconds between checks for orders ready to bundle |
 | `DISCOVER_PEERS` | `false` | Load cached peers and discover additional Arweave peers for sync and broadcast |
 | `MANIFEST` | `false` | Enable manifest routing |
 
 [At startup](arseeding.go), the server opens two stores. MySQL or SQLite holds orders, on-chain status, and configuration. BoltDB holds transactions, chunks, items, and tasks. To replace BoltDB, enable one of `USE_S3`, `USE_ALIYUN`, or `USE_MONGODB`. Persist both stores and make sure the server can write to `./tmpFile` in its working directory.
 
+The server exposes [Prometheus metrics](common/metric.go) at `/metrics` on port `9000`. It prefixes the HTTP port number with `1` to get the debug port, so the default charts URL is `http://127.0.0.1:18080/debug/charts/`. Restrict access to both ports. Keep wallet files outside the repository and supply your own cloud credentials through the deployment environment. Avoid reusing credentials from the source or sample configuration.
+
+#### S3 credentials and ECS task roles
+
+With `USE_S3=true`, the server selects credentials from the resolved configuration. The main CLI accepts `S3_ACC_KEY` and `S3_SECRET_KEY` or the corresponding flags. The YAML CLI uses `s3KV.accKey` and `s3KV.secretKey`.
+
+- **Both set** — The static pair takes priority, including on ECS. If S3 rejects it, the server does not retry with another identity.
+- **Both unset or empty** — The [AWS SDK credential chain](https://docs.aws.amazon.com/sdk-for-go/v1/developer-guide/configuring-sdk.html) can obtain and refresh temporary ECS task credentials. Standard AWS environment credentials and shared profiles can take precedence over the task role.
+- **Incomplete pair or whitespace-only value** — Startup fails before any S3 request.
+
+For **ECS or Fargate**, use an image built with this change. The published `2.0.0-rc.2` image still requires static keys.
+
+1. Set [`taskRoleArn`](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html) on the task definition to the role with S3 access. The task execution role (`executionRoleArn`) handles image pulls and secret injection.
+2. Set `USE_S3=true` and keep the original `S3_REGION` and `S3_PREFIX`. Remove both static keys from the container's environment and secrets. Leave out `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` and mounted credential profiles so the SDK can use the task role.
+3. Inject `KEY_JSON` and `MYSQL` separately through ECS secrets. The task role only changes S3 authentication. Stop the old bundler before starting a task on the same queue.
+
 With `USE_S3=true`, [S3 initialization](rawdb/s3.go) calls [HeadBucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadBucket.html) for each bucket under `S3_PREFIX`. Grant `s3:ListBucket` on those buckets. The server reuses accessible buckets and calls `CreateBucket` only on a not-found response. If all buckets already exist, startup needs no `s3:CreateBucket` permission. Access denied, region mismatches, and network errors stop initialization.
 
-The server exposes [Prometheus metrics](common/metric.go) at `/metrics` on port `9000`. It prefixes the HTTP port number with `1` to get the debug port, so the default charts URL is `http://127.0.0.1:18080/debug/charts/`. Restrict access to both ports. Keep wallet files outside the repository and supply your own cloud credentials through the deployment environment. Avoid reusing credentials from the source or sample configuration.
+Grant the [object permissions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html) `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` and `s3:AbortMultipartUpload` on objects in the service's buckets. Only use a trusted `S3_ENDPOINT` because signed requests can include a session token.
 
 ### Upgrade from v1.0.19
 
 1. Rehearse on a database copy with isolated storage, a test wallet and a test node. Check the current bundler address, a few historical item IDs and the number of orders in each state. Keep the previous image for rollback. Never run two bundlers against the same live queue.
 2. Stop incoming writes and the old container. Back up MySQL and preserve the wallet, S3 objects and pending tasks. Reuse the same `MYSQL`, wallet, `S3_REGION` and `S3_PREFIX`. The server reuses all ten v1.0.19 buckets and their original object keys. No extra bucket or data copy is required.
-3. Replace the image in your existing command. The Docker entry point accepts both `docker run … IMAGE arseeding` and `docker run … IMAGE`. The example keeps the v1.0.19 command and uses the existing `api_keys` table. Export the credentials and DSN securely and adjust the bind address for your reverse proxy.
+3. Replace the image in your existing command. The Docker entry point accepts both `docker run … IMAGE arseeding` and `docker run … IMAGE`. The example keeps the v1.0.19 command, static S3 credentials and existing `api_keys` table. For role-based access, omit `-e S3_ACC_KEY -e S3_SECRET_KEY`. Export the remaining settings securely and adjust the bind address for your reverse proxy.
 
    ```sh
    docker run -d --name arseeding -p 127.0.0.1:8080:8080 \
@@ -180,4 +200,4 @@ With the [Go client](sdk/client.go), call `sdk.New(baseURL).SubmitNativeData(key
 
 - **HTTP 400 with `Wrong X-API-KEY`** — verify the active key source and that the proxy forwards the header. A missing query tag also returns 400.
 - **Startup fails with `fetch fee failed`** — check the Arweave node's `/info`, `/price/0`, `/price/1` and `/tx_anchor` endpoints. These prices are network costs.
-- **Local regression checks** — run `go test -run 'TestSelfHosted|TestLegacy|TestNativeUpload|TestSignedUpload|TestCreateS3Bucket|TestS3PendingPages|TestUploadKey|TestWallet' ./...`. Other integration tests can contact live services and submit transactions.
+- **Local regression checks** — run `go test -run 'TestSelfHosted|TestLegacy|TestNativeUpload|TestSignedUpload|TestCreateS3Bucket|TestS3Credentials|TestS3PendingPages|TestUploadKey|TestWallet' ./...`. Other integration tests can contact live services and submit transactions.
