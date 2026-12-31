@@ -8,7 +8,7 @@ To obtain the latest code, please visit [repo](https://github.com/permadao/arsee
 
 ## EthSign/arseeding developer guide
 
-Arseeding is an Arweave gateway and bundler written in Go. It accepts signed Arweave transactions and data chunks, and can bundle multiple ANS-104 data items into a single Arweave transaction. Applications can retrieve content by ID, track payments and on-chain confirmations, and serve sites through manifests and ArNS.
+EthSign maintains this self-hosted Arweave gateway and bundler. Your wallet signs ANS-104 items, submits bundles and pays Arweave network fees. The service tracks confirmations without a payment provider, prepaid balances or token price feeds.
 
 This guide covers the [server](cmd/main.go) and [HTTP routes](api.go) in this repository. The Go module retains the path `github.com/everFinance/arseeding`. Import the [Go SDK](sdk/) as `github.com/everFinance/arseeding/sdk`.
 
@@ -24,7 +24,7 @@ Check that ports `8080`, `18080`, and `9000` are available. If any are in use, f
    CGO_ENABLED=1 make
    ```
 
-2. Use a dedicated Arweave test wallet. The example below loads a JWK file. If your environment already supplies the wallet as `KEY_JSON`, omit the `KEY_PATH` line. At startup, the server loads the wallet, migrates the database, connects to everPay, and fetches network information, prices, and a transaction anchor from Arweave.
+2. Use a dedicated Arweave test wallet. Omit `KEY_PATH` if you already supply `KEY_JSON`. To test uploads, export a separate `NO_FEE_API_KEY` from your secret manager. Startup loads the wallet, migrates the database and fetches network information, transaction prices and an anchor from Arweave.
 
    ```sh
    KEY_PATH="$HOME/.config/arseeding/bundler-keyfile.json" \
@@ -33,16 +33,15 @@ Check that ports `8080`, `18080`, and `9000` are available. If any are in use, f
    ./build/arseeding
    ```
 
-3. Run these read-only checks in a second terminal. The first response should contain `"Name":"Arseeding"`. The next two return the bundler's public address and the current fee table. Press `Ctrl+C` in the first terminal to stop the server.
+3. Run these read-only checks in another terminal. Verify the service name and the public bundler address. Press `Ctrl+C` to stop the server.
 
    ```sh
    base=http://127.0.0.1:8080
    curl -fsS "$base/"
    curl -fsS "$base/bundle/bundler"
-   curl -fsS "$base/bundle/fees"
    ```
 
-> By default, `AR_NODE` points to the public Arweave gateway and `PAY` points to the everPay development environment. Background jobs automatically process eligible orders. Bundling can spend AR from the wallet. Use isolated test data and keep sensitive material such as unencrypted contracts and private keys out of uploads.
+> The default `AR_NODE` is a public gateway. Set it to your own node for a private deployment. Background jobs automatically bundle eligible orders and spend AR. Use isolated test data and keep private keys and confidential documents out of uploads.
 
 #### Run with Docker and KEY_JSON
 
@@ -53,7 +52,7 @@ Changing `PORT` also changes the debug port. The metrics port stays fixed at `90
 ```sh
 docker build -t arseeding:local .
 docker run --rm -p 127.0.0.1:8573:8080 \
-  -e USE_SQLITE=true -e KEY_JSON \
+  -e USE_SQLITE=true -e KEY_JSON -e NO_FEE_API_KEY \
   -v arseeding-data:/app/data \
   arseeding:local
 ```
@@ -92,6 +91,7 @@ Both entry points resolve the wallet settings before calling `arseeding.New()`. 
 | --- | --- | --- |
 | `KEY_JSON` | `--key_json` | `rollupKeyJSON` |
 | `KEY_PATH` | `--key_path` | `rollupKeyPath` |
+| `NO_FEE_API_KEY` | `--no_fee_api_key` | `noFeeApiKey` |
 
 For each setting, an explicit flag overrides its environment variable. In the YAML CLI, a nonempty environment variable overrides the corresponding YAML field. Quote inline JSON as a YAML string. Prefer injecting `KEY_JSON` through a secret manager because command arguments can appear in process listings and shell history.
 
@@ -104,43 +104,72 @@ A nonblank JSON value takes precedence over the file path, even an explicit `--k
 | `KEY_JSON` | Unset | Raw private JWK JSON for the bundler wallet |
 | `KEY_PATH` | `./data/bundler-keyfile.json` | Wallet file used when `KEY_JSON` is unset or blank |
 | `AR_NODE` | `https://arweave.net` | Arweave node or gateway |
-| `PAY` | `https://api-dev.everpay.io` | everPay API |
-| `CU_URL` | `https://cu.ar-io.dev` | AO compute unit for ArNS resolution |
+| `NO_FEE_API_KEY` | Unset | Static upload secret. Without it, only existing v1.0.19 allowlist keys are accepted |
+| `CU_URL` | Unset | Optional AO compute unit for ArNS when manifests are enabled |
 | `PORT` | `:8080` | HTTP listen address. Keep the leading colon because the internal client prepends `127.0.0.1` |
 | `USE_SQLITE` | `false` | Use SQLite in place of the default MySQL connection configured by the `MYSQL` DSN |
 | `SQLITE_DIR` | `./data/sqlite` | Directory for the SQLite database `seed.sqlite` |
 | `DB_DIR` | `./data/bolt` | Directory for the BoltDB database `seed.db` |
 | `BUNDLE_INTERVAL` | `120` | Seconds between checks for orders ready to bundle |
-| `NO_FEE` | `false` | Skip the payment wait for signed items. Bundling still runs and requires a supported currency and fee rate |
-| `MANIFEST` | `true` | Enable manifest routing and ArNS resolution middleware |
+| `DISCOVER_PEERS` | `false` | Load cached peers and discover additional Arweave peers for sync and broadcast |
+| `MANIFEST` | `false` | Enable manifest routing |
 
 [At startup](arseeding.go), the server opens two stores. MySQL or SQLite holds orders, on-chain status, and configuration. BoltDB holds transactions, chunks, items, and tasks. To replace BoltDB, enable one of `USE_S3`, `USE_ALIYUN`, or `USE_MONGODB`. Persist both stores and make sure the server can write to `./tmpFile` in its working directory.
 
+With `USE_S3=true`, [S3 initialization](rawdb/s3.go) calls [HeadBucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadBucket.html) for each bucket under `S3_PREFIX`. Grant `s3:ListBucket` on those buckets. The server reuses accessible buckets and calls `CreateBucket` only on a not-found response. If all buckets already exist, startup needs no `s3:CreateBucket` permission. Access denied, region mismatches, and network errors stop initialization.
+
 The server exposes [Prometheus metrics](common/metric.go) at `/metrics` on port `9000`. It prefixes the HTTP port number with `1` to get the debug port, so the default charts URL is `http://127.0.0.1:18080/debug/charts/`. Restrict access to both ports. Keep wallet files outside the repository and supply your own cloud credentials through the deployment environment. Avoid reusing credentials from the source or sample configuration.
+
+### Upgrade from v1.0.19
+
+1. Rehearse on a database copy with isolated storage, a test wallet and a test node. Check the current bundler address, a few historical item IDs and the number of orders in each state. Keep the previous image for rollback. Never run two bundlers against the same live queue.
+2. Stop incoming writes and the old container. Back up MySQL and preserve the wallet, S3 objects and pending tasks. Reuse the same `MYSQL`, wallet, `S3_REGION` and `S3_PREFIX`. The ten original bucket names and object keys are unchanged. Pre-create `<prefix>-order-statistic-bucket` if the service cannot create it. No bulk copy is needed.
+3. Use a build containing this change. Omit the old trailing `arseeding` command after the image name. The image starts its own binary. The example assumes credentials and the DSN have been exported securely. Adjust the bind address for your reverse proxy.
+
+   ```sh
+   docker run -d --name arseeding -p 127.0.0.1:8080:8080 \
+     -e GIN_MODE=release -e MYSQL -e USE_S3=true \
+     -e S3_ACC_KEY -e S3_SECRET_KEY -e S3_REGION -e S3_PREFIX \
+     -e NO_FEE_API_KEY -e KEY_PATH=/arseeding/data/keyfile.json \
+     --mount type=bind,src=/home/ec2-user/keyfile.json,dst=/arseeding/data/keyfile.json,readonly \
+     arseeding:local
+   ```
+
+4. Verify the wallet address, read old items and check the queue before reopening writes. The server adds missing columns and tables. Old `paid` / `waiting` orders with a null `sort` enter the regular queue. Completed orders and historical unpaid orders stay out. Historical billing tables remain untouched. Before rollback, stop the new writer and reconcile any orders and Arweave submissions made since the backup.
+
+**Key selection.** A nonblank `NO_FEE_API_KEY` is the only accepted upload key. To keep one existing client unchanged, set it to the value the client sends as `ARWEAVE_NO_FEE_API_KEY`. To retain multiple legacy keys, leave it unset or blank. The server then checks the existing `api_keys` table with an exact, case-sensitive match. With neither source, protected requests fail. New orders record a key fingerprint. Key-based queries include legacy rows stored under the same key. Removing the static setting can re-enable old allowlist entries.
+
+**Breaking changes.** The server ignores the old `NO_FEE` and `PAY` environment variables. Remove `--pay` from scripts. Currency-suffixed uploads, fee estimates, prepaid keys, deposits, refunds and SDK payment methods have been removed. A key from `auto_api_keys` alone grants no access. Existing order fields remain readable. The default bundle tags contain only app and bundle metadata. Use `TAGS` for your own extra tags.
 
 ### HTTP API and Go SDK
 
-| Task | Request | Details |
-| --- | --- | --- |
-| Estimate fees | `GET /bundle/fee/:size/:currency` | Specify `size` in bytes and choose a currency from `GET /bundle/fees` |
-| Submit a signed item | `POST /bundle/tx/:currency` | Send the ANS-104 binary with the header `Content-Type: application/octet-stream` |
-| Have the server sign raw data | `POST /bundle/data/:currency` | Send the raw body with an `X-API-KEY` that has sufficient balance. Include `Content-Type` as a query parameter, e.g. `?Content-Type=text%2Fplain` |
-| List orders | `GET /bundle/orders/:signer` | Look up orders by signer address. Pagination defaults to `cursorId=0&num=20`. To query by API key, send `X-API-KEY` with `GET /bundle/orders` |
-| Read item metadata | `GET /bundle/tx/:itemId` | Returns metadata without the file contents |
-| Retrieve content | `GET /:id` | Accepts an item ID or an Arweave transaction ID |
-| List items in a bundle | `GET /bundle/itemIds/:arId` | Returns the item IDs mapped to the bundle transaction ID |
-| Broadcast a native transaction | `POST /tx`, `POST /chunk` | Submit the transaction and its data chunks separately |
+Run this example against a test instance. The body contains raw JSON. The required `Content-Type` **query parameter** and any other query parameters become signed tags. Never send the key in the URL. Use HTTPS outside localhost.
 
-**How do I know when an upload is confirmed?** A successful submission returns an `itemId` for the individual item. Arseeding saves the item before bundling, so the content may be readable while payment is still pending. Find the [order](schema/api.go) by `itemId` and check both fields.
+```sh
+curl -fsS "$base/bundle/data?Content-Type=application/json" \
+  -H "X-API-KEY: ${NO_FEE_API_KEY:?set the client upload key}" \
+  --data-binary '{"hello":"world"}'
+```
 
-- `paymentStatus` tracks payment (`unpaid`, `paid`, or `expired`).
-- `onChainStatus` tracks the bundle (`waiting`, `pending`, `success`, or `failed`). The server reports on-chain confirmation when `onChainStatus=success`.
+Success returns HTTP 200 with `{"itemId":"…","size":1234}`. As in v1.0.19, `size` counts the signed binary including its header. An item can be readable before confirmation. Check `onChainStatus` for `waiting`, `pending`, `success` or `failed`. The legacy `paymentStatus=paid` marks a new upload as eligible for bundling. No customer payment occurs.
 
-For Go applications, see `SendData` and `SendDataAndPay` in the [SDK](sdk/sdk.go). The latter also initiates an everPay payment. Use the streaming methods for large files. The current [upload limit](schema/api.go) is 1 GiB per request.
+| Request | Behavior |
+| --- | --- |
+| `POST /bundle/data` | Server signs raw bytes. Requires `X-API-KEY`. The request limit is 1 GiB. |
+| `POST /bundle/tx` | Upload signed ANS-104 bytes with `Content-Type: application/octet-stream` and `X-API-KEY`. |
+| `POST /bundle/tx/signData` | Requires the same key. Computes signing data without enqueuing an order. |
+| `GET /bundle/orders` | List orders for `X-API-KEY`. Supports `cursorId`, `size` and `sort`. |
+| `GET /bundle/orders/:signer` | Query by signer. Defaults to `cursorId=0&num=20`. |
+| `GET /bundle/tx/:itemId`, `GET /:id` | Read metadata or retrieve content. |
+| `GET /bundle/itemIds/:arId` | List item IDs for a bundle. |
+| `POST /tx`, `POST /chunk` | Submit a native Arweave transaction and its chunks. |
+
+The key protects bundle submission and key-based order queries. Reads, native gateway and task routes remain accessible. Restrict network access to trusted callers. `AR_NODE` also serves proxy requests and manifest lookups. Enable peer discovery only when the service should contact other nodes.
+
+With the [Go client](sdk/client.go), call `sdk.New(baseURL).SubmitNativeData(key, body, "application/json", nil)`. Use `SubmitNativeDataStream` for a reader. For local signing, use `sdk.NewSDK(baseURL, signer)` and `SendData(data, key, options, false)`. Remove payment URLs and currency arguments from older SDK calls.
 
 ### Testing and troubleshooting
 
-- **Startup fails with `fetch fee failed`.** Check the Arweave endpoints used to [initialize the cache](cache.go), including `/info`, `/price/0`, `/price/1`, and `/tx_anchor`. Also check that `/info` is reachable on the configured `PAY` server.
-- **The fee table is empty or you see `not support currency`.** Check `/bundle/fees` first. [Background jobs](jobs.go) update token prices every five minutes and refresh bundle fees every minute. If the table stays empty, inspect the price sync logs and stored token prices.
-- **A custom domain returns site content or a 404 for API requests.** Check the `Host` header forwarded by the reverse proxy and `apiHostList` in the [manifest middleware](middleware.go). For an API-only deployment, set `MANIFEST=false`.
-- **Local tests.** Run `go test ./cache` after building to test the in-memory cache. Some integration tests and [examples](example/) contact external services, submit transactions, or initiate payments. Check network, wallet, and storage settings before running them.
+- **HTTP 400 with `Wrong X-API-KEY`** — verify the active key source and that the proxy forwards the header. A missing query tag also returns 400.
+- **Startup fails with `fetch fee failed`** — check the Arweave node's `/info`, `/price/0`, `/price/1` and `/tx_anchor` endpoints. These prices are network costs.
+- **Local regression checks** — run `go test -run 'TestSelfHosted|TestLegacyQueue|TestNativeUpload|TestSignedUpload|TestCreateS3Bucket|TestS3PendingPages|TestUploadKey|TestWallet' ./...`. Other integration tests can contact live services and submit transactions.
