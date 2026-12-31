@@ -3,13 +3,13 @@ package schema
 type Config struct {
 	RollupKeyPath  string `yaml:"rollupKeyPath"`
 	RollupKeyJSON  string `yaml:"rollupKeyJSON"`
-	Pay            string `yaml:"pay"`
+	NoFeeAPIKey    string `yaml:"noFeeApiKey"`
 	ArNode         string `yaml:"arNode"`
 	CuUrl          string `yaml:"cuUrl"`
 	Mysql          string `yaml:"mysql"`
 	Port           string `yaml:"port"`
 	Manifest       bool   `yaml:"manifest"`
-	NoFee          bool   `yaml:"noFee"`
+	DiscoverPeers  bool   `yaml:"discoverPeers"`
 	BundleInterval int    `yaml:"bundleInterval"`
 	Tags           string `yaml:"tags"`
 
@@ -17,8 +17,6 @@ type Config struct {
 	S3KV      S3KV      `yaml:"s3KV"`
 	AliyunKV  AliyunKV  `yaml:"aliyunKV"`
 	MongoDBKV MongoDBKV `yaml:"mongoDBKV"`
-
-	Kafka Kafka `yaml:"kafka"`
 }
 
 type S3KV struct {
@@ -42,9 +40,4 @@ type AliyunKV struct {
 type MongoDBKV struct {
 	UseMongoDB bool   `yaml:"useMongoDB"`
 	Uri        string `yaml:"uri"`
-}
-
-type Kafka struct {
-	Start bool   `yaml:"start"`
-	Uri   string `yaml:"uri"`
 }

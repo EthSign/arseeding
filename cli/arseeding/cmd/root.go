@@ -5,8 +5,10 @@ package cmd
 
 import (
 	"fmt"
-	"github.com/everFinance/arseeding/schema"
 	"os"
+
+	"github.com/everFinance/arseeding"
+	"github.com/everFinance/arseeding/schema"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -20,7 +22,7 @@ var rootCmd = &cobra.Command{
 	Use:     "arseeding",
 	Short:   "arseeding",
 	Long:    `arseeding`,
-	Version: "v1.2.5",
+	Version: arseeding.Version,
 	// Uncomment the following line if your bare application
 	// has an action associated with it:
 	// Run: func(cmd *cobra.Command, args []string) { },
@@ -64,6 +66,8 @@ func initConfig() {
 	viper.AutomaticEnv() // read in environment variables that match
 	viper.MustBindEnv("rollupKeyPath", "KEY_PATH")
 	viper.MustBindEnv("rollupKeyJSON", "KEY_JSON")
+	viper.MustBindEnv("noFeeApiKey", "NO_FEE_API_KEY")
+	viper.MustBindEnv("discoverPeers", "DISCOVER_PEERS")
 
 	// If a cfg file is found, read it in.
 	if err := viper.ReadInConfig(); err == nil {

@@ -2,12 +2,14 @@ package arseeding
 
 import (
 	"encoding/json"
-	"github.com/everFinance/arseeding/schema"
-	"github.com/everFinance/goar/types"
-	"github.com/stretchr/testify/assert"
 	"os"
 	"sort"
 	"testing"
+
+	"github.com/everFinance/arseeding/schema"
+	"github.com/everFinance/goar/types"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestAllDataEndOffset(t *testing.T) {
@@ -147,36 +149,26 @@ func TestTask(t *testing.T) {
 }
 
 func TestItem(t *testing.T) {
-	dbPath := "./data/tmp.db"
-	s, err := NewBoltStore(dbPath)
-	assert.NoError(t, err)
-	itemB := []byte("some data")
-	item := types.BundleItem{
-		SignatureType: 0,
-		Id:            "123",
-		ItemBinary:    nil,
-	}
-	itemId := item.Id
-	err = s.SaveItemBinary(item)
-	assert.NoError(t, err)
-	flag := s.IsExistItemBinary(itemId)
-	assert.Equal(t, true, flag)
-	err = s.SaveItemMeta(item)
-	assert.NoError(t, err)
+	s, err := NewBoltStore(t.TempDir())
+	require.NoError(t, err)
+	defer s.Close()
 
-	item2, err := s.LoadItemMeta(itemId)
-	assert.NoError(t, err)
-	assert.Equal(t, item, item2)
-	_, data, err := s.LoadItemBinary(itemId)
-	assert.NoError(t, err)
-	assert.Equal(t, itemB, data)
-	err = s.DelItemMeta(itemId)
-	assert.NoError(t, err)
-	err = s.DelItemBinary(itemId)
-	assert.NoError(t, err)
+	meta := types.BundleItem{Id: "123"}
+	item := meta
+	item.ItemBinary = []byte("some data")
+	require.NoError(t, s.SaveItemBinary(item))
+	require.True(t, s.IsExistItemBinary(item.Id))
+	require.NoError(t, s.SaveItemMeta(item))
 
-	err = os.RemoveAll(dbPath)
-	assert.NoError(t, err)
+	got, err := s.LoadItemMeta(item.Id)
+	require.NoError(t, err)
+	require.Equal(t, meta, got)
+	_, data, err := s.LoadItemBinary(item.Id)
+	require.NoError(t, err)
+	require.Equal(t, item.ItemBinary, data)
+	require.NoError(t, s.DelItemMeta(item.Id))
+	require.NoError(t, s.DelItemBinary(item.Id))
+	require.False(t, s.IsExistItemBinary(item.Id))
 }
 
 func TestBundle(t *testing.T) {

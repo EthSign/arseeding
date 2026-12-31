@@ -4,17 +4,18 @@ import (
 	"encoding/base32"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"regexp"
+	"strings"
+
 	"github.com/everFinance/arseeding/schema"
 	"github.com/everFinance/goar/utils"
 	"github.com/gin-gonic/gin"
 	"github.com/ulule/limiter/v3"
 	mgin "github.com/ulule/limiter/v3/drivers/middleware/gin"
 	"github.com/ulule/limiter/v3/drivers/store/memory"
-	"io"
-	"net/http"
-	"os"
-	"regexp"
-	"strings"
 )
 
 var (
@@ -143,7 +144,6 @@ func ManifestMiddleware(s *Arseeding) gin.HandlerFunc {
 		// default  true
 		notApiHost := true
 		apiHostList := []string{
-			"seed-dev.everpay.io",
 			"arseed.web3infra.dev",
 			"arseed.web3infura.io",
 			"arseed-dev.web3infra.dev",
@@ -167,7 +167,7 @@ func ManifestMiddleware(s *Arseeding) gin.HandlerFunc {
 		}
 
 		// if domain is not empty and method is get and not in apiHostList
-		if len(domain) > 0 && c.Request.Method == "GET" && notApiHost {
+		if s.arnsCli != nil && len(domain) > 0 && c.Request.Method == "GET" && notApiHost {
 
 			txId := ""
 			keyPrefix := "txId_"

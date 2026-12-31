@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"io"
+	"os"
+
 	"github.com/everFinance/arseeding/rawdb"
 	"github.com/everFinance/arseeding/schema"
 	"github.com/everFinance/goar/types"
 	"github.com/everFinance/goar/utils"
-	"os"
 )
 
 type Store struct {
@@ -288,7 +290,14 @@ func (s *Store) SaveItemBinary(item types.BundleItem) (err error) {
 		if err != nil {
 			return err
 		}
-		return s.KVDb.Put(schema.BundleItemBinary, item.Id, binaryReader)
+		if s.KVDb.Type() == rawdb.S3Type {
+			return s.KVDb.Put(schema.BundleItemBinary, item.Id, binaryReader)
+		}
+		data, err := io.ReadAll(binaryReader)
+		if err != nil {
+			return err
+		}
+		return s.KVDb.Put(schema.BundleItemBinary, item.Id, data)
 	} else {
 		return s.KVDb.Put(schema.BundleItemBinary, item.Id, item.ItemBinary)
 	}
@@ -377,14 +386,4 @@ func (s *Store) ExistArIdToItemIds(arId string) bool {
 		return false
 	}
 	return true
-}
-
-func (s *Store) UpdateRealTimeStatistic(data []byte) error {
-	key := "RealTimeOrderStatistic"
-	return s.KVDb.Put(schema.StatisticBucket, key, data)
-}
-
-func (s *Store) GetRealTimeStatistic() ([]byte, error) {
-	key := "RealTimeOrderStatistic"
-	return s.KVDb.Get(schema.StatisticBucket, key)
 }

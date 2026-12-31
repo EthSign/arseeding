@@ -1,12 +1,13 @@
 package common
 
 import (
-	"github.com/everFinance/go-everpay/common"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"log/slog"
 	"net/http"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-var log = common.NewLog("common")
+var log = slog.With("component", "common")
 
 func NewMetricServer() {
 	port := ":9000"

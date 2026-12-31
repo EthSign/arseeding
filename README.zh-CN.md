@@ -8,7 +8,7 @@ Arseeding 已交由 [Permadao 社区](https://permadao.com) 开发和维护。�
 
 ## EthSign/arseeding 开发指南
 
-这个仓库提供一个用 Go 编写的 Arweave 网关和打包服务。它接收已签名的 Arweave 交易和分块，也可以把多个 ANS-104 数据项（Item）合并为一笔 Arweave 交易。应用可以按 ID 取回内容，按订单跟踪付款和上链进度，或通过 Manifest 和 ArNS 访问站点。
+EthSign 维护的自托管 Arweave 网关与打包服务。服务端可使用你自己的钱包签名、打包 ANS-104 数据、提交交易并跟踪上链状态。部署方承担 Arweave 网络费用。服务不依赖第三方支付、充值或代币报价。
 
 下文对应本仓库的 [服务入口](cmd/main.go) 和 [HTTP 路由](api.go)。Go 模块沿用 `github.com/everFinance/arseeding`，[Go SDK](sdk/) 的导入路径为 `github.com/everFinance/arseeding/sdk`。
 
@@ -22,7 +22,7 @@ Arseeding 已交由 [Permadao 社区](https://permadao.com) 开发和维护。�
    CGO_ENABLED=1 make
    ```
 
-2. 准备一个独立的 Arweave 测试钱包。下面的示例从 JWK 文件加载钱包。如果环境中已注入 `KEY_JSON`，可省略 `KEY_PATH` 这一行。启动时服务会读取钱包、迁移数据库、连接 everPay，并向 Arweave 节点获取网络信息、价格和交易锚点。
+2. 准备一个独立的 Arweave 测试钱包。已注入 `KEY_JSON` 时可省略 `KEY_PATH`。要测试上传，请先通过密钥管理服务导出独立的 `NO_FEE_API_KEY`。启动时服务会读取钱包、迁移数据库并从 Arweave 节点获取网络信息、网络费用及交易锚点。
 
    ```sh
    KEY_PATH="$HOME/.config/arseeding/bundler-keyfile.json" \
@@ -37,10 +37,9 @@ Arseeding 已交由 [Permadao 社区](https://permadao.com) 开发和维护。�
    base=http://127.0.0.1:8080
    curl -fsS "$base/"
    curl -fsS "$base/bundle/bundler"
-   curl -fsS "$base/bundle/fees"
    ```
 
-> 默认 `AR_NODE` 指向 Arweave 公共网关，`PAY` 指向 everPay 开发环境。启动后后台任务会自动处理符合条件的订单，实际打包可能消耗钱包中的 AR。请在隔离环境中使用测试数据，避免上传明文合同、私钥等敏感内容。
+> 默认 `AR_NODE` 指向公共网关。自建网络请显式指定自己的节点。启动后会自动打包符合条件的订单并消耗钱包中的 AR。请在隔离环境测试，避免上传明文合同、密钥等敏感信息。
 
 #### 在 Docker 中使用 KEY_JSON
 
@@ -51,7 +50,7 @@ Arseeding 已交由 [Permadao 社区](https://permadao.com) 开发和维护。�
 ```sh
 docker build -t arseeding:local .
 docker run --rm -p 127.0.0.1:8573:8080 \
-  -e USE_SQLITE=true -e KEY_JSON \
+  -e USE_SQLITE=true -e KEY_JSON -e NO_FEE_API_KEY \
   -v arseeding-data:/app/data \
   arseeding:local
 ```
@@ -76,6 +75,8 @@ docker run --rm -p 127.0.0.1:8573:8080 \
 
 要运行已发布的版本，跳过本地构建，将上方 Docker 命令中的 `arseeding:local` 替换为 `ghcr.io/ethsign/arseeding:2.0.0`。
 
+工作流会将 Git 标签写入二进制文件。发布 `2.0.0` 时，`GET /` 的 `Version` 字段和两个 CLI 入口的 `--version` 都会显示 `v2.0.0`，打包交易的 `App-Version` 标签为 `2.0.0`。本地构建默认显示 `dev`。如需验证指定版本，可先运行 `docker build --build-arg VERSION=v2.0.0-rc.1 -t arseeding:local .`，再运行 `docker run --rm arseeding:local --version`。
+
 请在运行时提供钱包。镜像中没有默认 S3 凭据，启用 `USE_S3=true` 时还需在运行时提供 `S3_ACC_KEY` 和 `S3_SECRET_KEY`。
 
 ### 配置与存储
@@ -90,6 +91,7 @@ docker run --rm -p 127.0.0.1:8573:8080 \
 | --- | --- | --- |
 | `KEY_JSON` | `--key_json` | `rollupKeyJSON` |
 | `KEY_PATH` | `--key_path` | `rollupKeyPath` |
+| `NO_FEE_API_KEY` | `--no_fee_api_key` | `noFeeApiKey` |
 
 对于同一配置项，主程序优先使用显式传入的命令行参数，YAML 入口优先使用非空环境变量。在 YAML 中直接填写 JSON 时，请将其作为字符串加引号。命令行参数可能出现在进程列表和 Shell 历史记录中，建议通过密钥管理服务注入 `KEY_JSON`。
 
@@ -102,40 +104,78 @@ docker run --rm -p 127.0.0.1:8573:8080 \
 | `KEY_JSON` | 未设置 | 打包钱包的私有 JWK 原始 JSON |
 | `KEY_PATH` | `./data/bundler-keyfile.json` | `KEY_JSON` 未设置或为空白时使用的钱包文件路径 |
 | `AR_NODE` | `https://arweave.net` | Arweave 节点或网关 |
-| `PAY` | `https://api-dev.everpay.io` | everPay API |
-| `CU_URL` | `https://cu.ar-io.dev` | ArNS 解析使用的 AO 计算单元 |
+| `NO_FEE_API_KEY` | 未设置 | 静态上传密钥。未设置时仅接受 v1.0.19 原白名单中的密钥 |
+| `CU_URL` | 未设置 | 启用 Manifest 后，可指定 AO 计算单元以开启 ArNS 解析 |
 | `PORT` | `:8080` | HTTP 监听地址，保留前导冒号，内部客户端会拼接 `127.0.0.1` |
 | `USE_SQLITE` | `false` | 默认用 `MYSQL` 指定的 DSN 连接 MySQL，开启后改用 SQLite |
 | `SQLITE_DIR` | `./data/sqlite` | SQLite 目录，数据库文件为 `seed.sqlite` |
 | `DB_DIR` | `./data/bolt` | BoltDB 目录，数据库文件为 `seed.db` |
 | `BUNDLE_INTERVAL` | `120` | 后台检查待打包订单的间隔，单位为秒 |
-| `NO_FEE` | `false` | 开启后签名 Item 可跳过等待付款，仍需有效币种和费率，仍会执行打包 |
-| `MANIFEST` | `true` | 启用 Manifest 路由和 ArNS 域名解析中间件 |
+| `DISCOVER_PEERS` | `false` | 加载缓存节点并发现更多 Arweave 节点，用于同步与广播 |
+| `MANIFEST` | `false` | 开启 Manifest 路由 |
 
 [服务初始化](arseeding.go) 会同时打开两类存储。MySQL 或 SQLite 保存订单、上链状态和配置。BoltDB 保存交易、分块、Item 和任务，可通过 `USE_S3`、`USE_ALIYUN` 或 `USE_MONGODB` 选择一种替代存储。部署时需持久化两类数据，并确保工作目录下的 `./tmpFile` 可写。
 
+启用 `USE_S3=true` 时，[S3 初始化逻辑](rawdb/s3.go) 会对 `S3_PREFIX` 对应的每个桶调用 [HeadBucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadBucket.html)，需要这些桶的 `s3:ListBucket` 权限。服务直接复用已有且可访问的桶，仅在返回“未找到”时调用 `CreateBucket`。如果所有桶均已存在，启动时无需 `s3:CreateBucket` 权限。遇到访问被拒绝、区域不匹配或网络错误时，服务会停止初始化。
+
 主程序在 `9000` 端口提供 [Prometheus 指标](common/metric.go)（`/metrics`），在 HTTP 端口号前加 `1` 得到调试端口（默认 `http://127.0.0.1:18080/debug/charts/`）。请限制这些端口的访问范围。钱包放在仓库外，云服务凭据由部署环境注入，避免直接沿用源码或示例配置中的凭据。
+
+### 从 v1.0.19 升级
+
+1. 先使用数据库副本、隔离的对象存储、测试钱包和测试节点演练。记录原打包钱包地址、几个历史 Item ID 和各状态订单数量，保留旧镜像用于回滚。避免两个实例同时处理同一批线上订单。
+2. 暂停写入并停止旧容器，备份 MySQL，保留钱包、S3 对象和待处理任务。沿用原来的 `MYSQL`、钱包、`S3_REGION` 和 `S3_PREFIX`。服务复用 v1.0.19 的十个桶和原有对象 Key，无需额外建桶或搬迁数据。
+3. 替换原启动命令中的镜像名。镜像名后的 `arseeding` 可以保留，也可以省略。下例沿用 v1.0.19 的启动方式和原有 `api_keys` 白名单。请通过安全渠道注入数据库连接串和云服务凭据，并按反向代理部署方式调整端口绑定地址。
+
+   ```sh
+   docker run -d --name arseeding -p 127.0.0.1:8080:8080 \
+     -e GIN_MODE=release -e MYSQL -e USE_S3=true \
+     -e S3_ACC_KEY -e S3_SECRET_KEY -e S3_REGION -e S3_PREFIX \
+     -e KEY_PATH=/arseeding/data/keyfile.json \
+     --mount type=bind,src=/home/ec2-user/keyfile.json,dst=/arseeding/data/keyfile.json,readonly \
+     arseeding:local arseeding
+   ```
+
+4. 恢复写入前核对钱包地址、历史文件和打包队列。历史订单中状态为 `paid` 和 `waiting` 且 `sort` 为空的记录会进入普通打包队列。已完成和历史未付款订单不会重新打包。回滚前先停止新实例，核对备份后新增的订单及已提交的链上交易。
+
+**MySQL 8 迁移**　关闭 Manifest 时，从 v1.0.19 升级只新增可为空的 `orders.sort` 字段和 `params` 表。`orders.on_chain_status` 保持 `LONGTEXT`，`ip_rate_whitelists.available` 沿用原有索引。服务不会创建或删除订单表的 `idx5` 和白名单表的 `idx3`。
+
+服务会保留已有计费表、订单统计数据和 Kafka 相关字段。新版不再提供统计接口或推送 Kafka 消息。如果启动命令中使用了 `--use_kafka` 或 `--kafka_uri`，请移除这两个参数。
+
+**上传密钥的选择**　若 `NO_FEE_API_KEY` 非空白，服务只接受这一把密钥。要让原调用方保持不变，可以将它设为客户端 `ARWEAVE_NO_FEE_API_KEY` 的值。若要继续使用多把旧密钥，请将其留空或不设置，服务会从原有 `api_keys` 表精确匹配，区分大小写。两种来源都不可用时，受保护的请求会被拒绝。新订单只记录密钥指纹，按密钥查询时也能找到原来使用同一密钥的订单。移除静态配置可能重新启用旧白名单中的密钥。回滚后，v1.0.19 无法按 API 密钥查到仅保存指纹的新订单。
+
+**不兼容的变更**　旧环境变量 `NO_FEE` 和 `PAY` 不再生效。启动脚本中请移除 `--pay`。带币种的上传路径、费用估算、预付费密钥、充值、退款及 SDK 支付方法均已移除。仅在 `auto_api_keys` 中存在的密钥无法访问上传接口。历史订单字段仍可读取。默认打包标签仅包含应用及打包信息，额外标签可通过 `TAGS` 指定。
 
 ### 接入与查询
 
-| 需求 | 请求 | 说明 |
-| --- | --- | --- |
-| 估算费用 | `GET /bundle/fee/:size/:currency` | `size` 以字节计，币种取自 `GET /bundle/fees` |
-| 提交已签名 Item | `POST /bundle/tx/:currency` | 请求体为 ANS-104 二进制，HTTP 头须为 `Content-Type: application/octet-stream` |
-| 由服务签名 | `POST /bundle/data/:currency` | 请求体为原始数据，需 `X-API-KEY` 和相应余额。查询参数必须包含 `Content-Type`，例如 `?Content-Type=text%2Fplain` |
-| 查询订单 | `GET /bundle/orders/:signer` | 按签名地址查询，默认 `cursorId=0&num=20`。使用 API Key 时可带 `X-API-KEY` 请求 `GET /bundle/orders` |
-| 查看 Item 元数据 | `GET /bundle/tx/:itemId` | 返回元数据，不含文件正文 |
-| 取回内容 | `GET /:id` | 接受 Item ID 或 Arweave 交易 ID |
-| 查询打包关系 | `GET /bundle/itemIds/:arId` | 按打包交易 ID 查询已建立映射的 Item ID 列表 |
-| 广播原生交易 | `POST /tx`、`POST /chunk` | 分别提交交易和数据分块 |
+请在测试实例上运行示例。请求体直接发送 JSON，必填的 **查询参数** `Content-Type` 和其他查询参数都会成为签名标签。密钥只放在请求头中，跨主机调用请使用 HTTPS。
 
-**如何判断上传完成？** 提交成功返回的 `itemId` 标识单个数据项。服务在打包前就会保存 Item，因此能读取内容时，订单可能仍在等待付款。按 `itemId` 匹配[订单](schema/api.go)，分别检查 `paymentStatus`（`unpaid`、`paid`、`expired`）和 `onChainStatus`（`waiting`、`pending`、`success`、`failed`）。以 `onChainStatus=success` 判断服务已确认上链。
+```sh
+curl -fsS "$base/bundle/data?Content-Type=application/json" \
+  -H "X-API-KEY: ${NO_FEE_API_KEY:?请设置客户端上传密钥}" \
+  --data-binary '{"hello":"world"}'
+```
 
-使用 Go 接入时，可参考 [SDK](sdk/sdk.go) 的 `SendData` 和 `SendDataAndPay`。后者还会发起 everPay 支付。大文件可使用对应的流式方法。当前[上传限制](schema/api.go)为单次最多 1 GiB。
+成功时返回 HTTP 200 和 `{"itemId":"…","size":1234}`。与 v1.0.19 一致，`size` 是包含头部的签名后二进制字节数。文件可能在上链前就能读取。通过 `onChainStatus` 跟踪 `waiting`、`pending`、`success` 或 `failed` 状态。新订单保留 `paymentStatus=paid` 作为可以打包的兼容标记，服务不会向调用方扣款。
 
-### 开发与排查
+| 请求 | 行为 |
+| --- | --- |
+| `POST /bundle/data` | 服务端代签原始数据，要求 `X-API-KEY`，单次请求上限 1 GiB。 |
+| `POST /bundle/tx` | 上传已签名的 ANS-104 二进制，请求头需包含 `Content-Type: application/octet-stream` 和 `X-API-KEY`。 |
+| `POST /bundle/tx/signData` | 使用同一密钥鉴权，计算签名数据，不创建订单。 |
+| `GET /bundle/orders` | 按 `X-API-KEY` 查询，默认 `cursorId=0&size=1000&sort=DESC`。使用 `sort=ASC` 可按 ID 升序排列。 |
+| `GET /bundle/orders/:signer` | 按签名地址查询，含失败订单，按 ID 降序排列。默认 `cursorId=0&num=200`。 |
+| `GET /bundle/tx/:itemId`、`GET /:id` | 读取元数据或下载内容。 |
+| `GET /bundle/itemIds/:arId` | 列出打包交易对应的 Item ID。 |
+| `POST /tx`、`POST /chunk` | 分别提交原生 Arweave 交易和数据分块。 |
 
-- **启动报 `fetch fee failed`** 时，检查 [Arweave 缓存初始化](cache.go) 所需的 `/info`、`/price/0`、`/price/1` 和 `/tx_anchor`，并确认 `PAY` 的 `/info` 可访问。
-- **费率为空或提示 `not support currency`** 时，先查 `/bundle/fees`。[后台任务](jobs.go) 每 5 分钟更新代币价格，每分钟刷新打包费率。若持续为空，检查价格同步日志和数据库中的代币价格。
-- **自定义域名访问 API 时返回站点内容或 404**，请检查反向代理传递的 `Host` 和 [Manifest 中间件](middleware.go) 的 `apiHostList`。仅提供 API 时可设置 `MANIFEST=false`。
-- **本地测试**可在构建后运行 `go test ./cache` 检查内存缓存。部分集成测试和 [示例](example/) 会连接外部服务、提交交易或发起支付，运行前先核对网络、钱包和存储配置。
+两个订单接口均沿用 v1.0.19 的 JSON 字段，包含 `createdAt`、`updatedAt`、`signer` 和 `signType`，不返回 API 密钥、指纹或内部队列标记。翻页时，将上一页最后一条记录的 `id` 作为 `cursorId` 传入。
+
+上传密钥保护打包提交和按密钥查询订单的接口。内容读取、原生网关和任务接口仍然开放，请在网络层限制访问范围。`AR_NODE` 也用于代理请求及 Manifest 查询。仅在允许联系其他节点时开启节点发现。
+
+[Go 客户端](sdk/client.go) 可使用 `sdk.New(baseURL).SubmitNativeData(key, body, "application/json", nil)`。流式上传使用 `SubmitNativeDataStream`。本地签名时使用 `sdk.NewSDK(baseURL, signer)` 和 `SendData(data, key, options, false)`。升级旧 SDK 调用时请移除支付服务地址和币种参数。
+
+### 测试与排错
+
+- **HTTP 400，提示 `Wrong X-API-KEY`**　核对当前生效的密钥来源和反向代理是否转发请求头。缺少必填查询参数也会返回 400。
+- **启动时提示 `fetch fee failed`**　检查 Arweave 节点的 `/info`、`/price/0`、`/price/1` 和 `/tx_anchor`。这里的价格是 Arweave 网络费用。
+- **本地回归测试**　运行 `go test -run 'TestSelfHosted|TestLegacy|TestNativeUpload|TestSignedUpload|TestCreateS3Bucket|TestS3PendingPages|TestUploadKey|TestWallet' ./...`。其他集成测试可能访问真实服务并提交交易。

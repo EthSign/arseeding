@@ -52,7 +52,6 @@ func NewBoltDB(boltDirPath string) (*BoltDB, error) {
 			schema.BundleItemMeta,
 			schema.BundleWaitParseArIdBucket,
 			schema.BundleArIdToItemIdsBucket,
-			schema.StatisticBucket,
 		}
 		return createBuckets(tx, bucketNames)
 	}); err != nil {

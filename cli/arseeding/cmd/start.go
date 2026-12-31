@@ -6,13 +6,14 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/everFinance/arseeding"
-	"github.com/everFinance/goar/types"
 	"os"
 	"os/exec"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/everFinance/arseeding"
+	"github.com/everFinance/goar/types"
 
 	"github.com/spf13/cobra"
 )
@@ -91,7 +92,7 @@ func runServer() {
 
 	tagJs := cfg.Tags
 	if len(tagJs) == 0 {
-		tagJs = `{"Community":"PermaDAO","Website":"permadao.com"}`
+		tagJs = `{}`
 	}
 	tagsMap := make(map[string]string)
 	if err := json.Unmarshal([]byte(tagJs), &tagsMap); err != nil {
@@ -107,12 +108,11 @@ func runServer() {
 	}
 
 	m := arseeding.New(cfg.BoltDir, cfg.Mysql, sqliteDir, useSqlite,
-		cfg.RollupKeyPath, cfg.RollupKeyJSON, cfg.ArNode, cfg.CuUrl, cfg.Pay, cfg.NoFee, cfg.Manifest,
+		cfg.RollupKeyPath, cfg.RollupKeyJSON, cfg.ArNode, cfg.CuUrl, cfg.NoFeeAPIKey, cfg.Manifest, cfg.DiscoverPeers,
 		cfg.S3KV.UseS3, cfg.S3KV.AccKey, cfg.S3KV.SecretKey, cfg.S3KV.Prefix, cfg.S3KV.Region, cfg.S3KV.Endpoint, cfg.S3KV.User4Ever,
 		cfg.AliyunKV.UseAliyun, cfg.AliyunKV.Endpoint, cfg.AliyunKV.AccKey, cfg.AliyunKV.SecretKey, cfg.AliyunKV.Prefix,
 		cfg.MongoDBKV.UseMongoDB, cfg.MongoDBKV.Uri,
-		cfg.Port, customTags,
-		cfg.Kafka.Start, cfg.Kafka.Uri)
+		cfg.Port, customTags)
 
 	m.Run(cfg.Port, cfg.BundleInterval)
 

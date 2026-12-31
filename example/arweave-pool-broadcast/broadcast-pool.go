@@ -1,15 +1,16 @@
 package arweave_pool_broadcast
 
 import (
-	"github.com/everFinance/arseeding/sdk"
-	"github.com/everFinance/go-everpay/common"
-	"github.com/everFinance/goar"
-	"github.com/go-co-op/gocron"
+	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/everFinance/arseeding/sdk"
+	"github.com/everFinance/goar"
+	"github.com/go-co-op/gocron"
 )
 
-var log = common.NewLog("arweave_pool_broadcast")
+var log = slog.With("component", "arweave_pool_broadcast")
 
 type BcPool struct {
 	arCli     *goar.Client

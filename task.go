@@ -58,13 +58,23 @@ func (s *Arseeding) syncTask(arId string) (err error) {
 	return err
 }
 
+// Always broadcast to the configured node, even with discovery disabled.
+func (s *Arseeding) broadcastTargets() []string {
+	urls := []string{s.arNode}
+	for _, peer := range s.cache.GetPeers() {
+		urls = append(urls, "http://"+peer)
+	}
+	return urls
+}
+
 func (s *Arseeding) broadcastTxTask(arId string) (err error) {
 	// job manager set
 	if s.taskMg.IsClosed(arId, schema.TaskTypeBroadcast) {
 		log.Warn("broadcast task was closed", "arId", arId)
 		return
 	}
-	if err = s.taskMg.TaskBeginSet(arId, schema.TaskTypeBroadcast, len(s.cache.GetPeers())); err != nil {
+	targets := s.broadcastTargets()
+	if err = s.taskMg.TaskBeginSet(arId, schema.TaskTypeBroadcast, len(targets)); err != nil {
 		log.Error("s.taskMg.TaskBeginSet(arId, TaskTypeBroadcast)", "err", err, "arId", arId)
 		return
 	}
@@ -110,7 +120,7 @@ func (s *Arseeding) broadcastTxTask(arId string) (err error) {
 	utils.PrepareChunks(txMeta, txData, len(txData))
 	txMeta.Data = utils.Base64Encode(txData)
 
-	s.taskMg.BroadcastData(arId, schema.TaskTypeBroadcast, txMeta, s.cache.GetPeers(), txMetaPosted)
+	s.taskMg.BroadcastData(arId, schema.TaskTypeBroadcast, txMeta, targets, txMetaPosted)
 	return
 }
 
@@ -127,11 +137,12 @@ func (s *Arseeding) broadcastTxMetaTask(arId string) (err error) {
 	if s.taskMg.IsClosed(arId, schema.TaskTypeBroadcastMeta) {
 		return
 	}
-	if err = s.taskMg.TaskBeginSet(arId, schema.TaskTypeBroadcastMeta, len(s.cache.GetPeers())); err != nil {
+	targets := s.broadcastTargets()
+	if err = s.taskMg.TaskBeginSet(arId, schema.TaskTypeBroadcastMeta, len(targets)); err != nil {
 		log.Error("s.taskMg.TaskBeginSet(arId, TaskTypeBroadcastMeta)", "err", err, "arId", arId)
 		return
 	}
-	s.taskMg.BroadcastTxMeta(arId, schema.TaskTypeBroadcastMeta, txMeta, s.cache.GetPeers())
+	s.taskMg.BroadcastTxMeta(arId, schema.TaskTypeBroadcastMeta, txMeta, targets)
 	return
 }
 

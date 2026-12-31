@@ -116,8 +116,7 @@ func (c *Cache) GetPeers() []string {
 	for _, peerCnt := range sortArray {
 		peers = append(peers, peerCnt.Peer)
 	}
-	// add arweave.net gateway
-	return append([]string{"arweave.net"}, peers...)
+	return peers
 }
 
 func (c *Cache) UpdatePeers(peerMap map[string]int64) {

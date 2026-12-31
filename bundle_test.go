@@ -1,47 +1,12 @@
 package arseeding
 
 import (
-	"github.com/everFinance/arseeding/schema"
-	"github.com/everFinance/goar"
-	"github.com/everFinance/goar/types"
-	"github.com/shopspring/decimal"
-	"github.com/stretchr/testify/assert"
 	"os"
 	"testing"
+
+	"github.com/everFinance/goar"
+	"github.com/stretchr/testify/assert"
 )
-
-func TestBundleCalcItemFee(t *testing.T) {
-	size0 := int64(types.MAX_CHUNK_SIZE - 1)
-	size1 := int64(types.MAX_CHUNK_SIZE + 1)
-	size2 := int64(types.MAX_CHUNK_SIZE)
-	size3 := int64(0)
-	perFeeMap := map[string]schema.Fee{
-		"AR": {
-			Currency: "AR",
-			Decimals: 0,
-			Base:     decimal.New(5, 0),
-			PerChunk: decimal.New(1, 0),
-		},
-	}
-	aa := &Arseeding{
-		bundlePerFeeMap: perFeeMap,
-	}
-	res, err := aa.CalcItemFee("AR", size0)
-	assert.NoError(t, err)
-	assert.Equal(t, "6", res.FinalFee)
-
-	res, err = aa.CalcItemFee("AR", size1)
-	assert.NoError(t, err)
-	assert.Equal(t, "7", res.FinalFee)
-
-	res, err = aa.CalcItemFee("AR", size2)
-	assert.NoError(t, err)
-	assert.Equal(t, "6", res.FinalFee)
-
-	res, err = aa.CalcItemFee("AR", size3)
-	assert.NoError(t, err)
-	assert.Equal(t, "5", res.FinalFee)
-}
 
 func TestSaveDelItem(t *testing.T) {
 	dbPath := "./data/tmp.db"

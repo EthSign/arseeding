@@ -16,6 +16,7 @@ func TestWalletConfig(t *testing.T) {
 		cfg, cfgFile = oldCfg, oldFile
 		viper.Reset()
 	})
+	t.Setenv("NO_FEE_API_KEY", "test-key")
 	t.Setenv("ROLLUPKEYJSON", "")
 	t.Setenv("ROLLUPKEYPATH", "")
 	cfgFile = filepath.Join(t.TempDir(), "arseeding.yaml")
@@ -33,6 +34,7 @@ func TestWalletConfig(t *testing.T) {
 			t.Setenv("KEY_JSON", tc.envJSON)
 			require.NoError(t, os.WriteFile(cfgFile, []byte(tc.yaml), 0600))
 			initConfig()
+			require.Equal(t, "test-key", cfg.NoFeeAPIKey)
 			require.Equal(t, tc.wantPath, cfg.RollupKeyPath)
 			require.Equal(t, tc.wantJSON, cfg.RollupKeyJSON)
 		})

@@ -54,9 +54,9 @@ func (m *MongoDB) Put(bucket, key string, value interface{}) (err error) {
 		Value: value,
 	}
 	if m.Exist(bucket, key) {
-		filter := bson.D{{K, key}}
+		filter := bson.D{{Key: K, Value: key}}
 		update := bson.D{
-			{"$set", bson.D{{V, value}}},
+			{Key: "$set", Value: bson.D{{Key: V, Value: value}}},
 		}
 		_, err = m.database.Collection(bucket).UpdateOne(m.ctx, filter, update)
 		log.Info("Update Key >", K, key)
@@ -69,7 +69,7 @@ func (m *MongoDB) Put(bucket, key string, value interface{}) (err error) {
 
 func (m *MongoDB) Get(bucket, key string) (data []byte, err error) {
 	doc := document{}
-	filter := bson.D{{K, key}}
+	filter := bson.D{{Key: K, Value: key}}
 	err = m.database.Collection(bucket).FindOne(m.ctx, filter).Decode(&doc)
 	if err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func (m *MongoDB) GetAllKey(bucket string) (keys []string, err error) {
 }
 
 func (m *MongoDB) Delete(bucket, key string) (err error) {
-	filter := bson.D{{K, key}}
+	filter := bson.D{{Key: K, Value: key}}
 	_, err = m.database.Collection(bucket).DeleteMany(m.ctx, filter)
 	return err
 }
@@ -109,7 +109,7 @@ func (m *MongoDB) Type() string {
 }
 
 func (m *MongoDB) Exist(bucket, key string) bool {
-	filter := bson.D{{K, key}}
+	filter := bson.D{{Key: K, Value: key}}
 	err := m.database.Collection(bucket).FindOne(m.ctx, filter).Decode(&document{})
 	//err == mongo.ErrNoDocuments {
 	return err == nil

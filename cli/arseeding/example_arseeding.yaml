@@ -1,21 +1,18 @@
-rollupKeyPath: ./data/arweave-keyfile-permaweb.json
-rollupKeyJSON: "" # Prefer injecting KEY_JSON at runtime. A nonblank JWK overrides rollupKeyPath.
-pay: https://api.everpay.io
+rollupKeyPath: ./data/bundler-keyfile.json
+rollupKeyJSON: ""
+noFeeApiKey: "" # Set NO_FEE_API_KEY through the environment.
 arNode: https://arweave.net
-cuUrl: https://cu.ar-io.dev
-mysql: arseeding:7YXMHxKeQmbeCpnD@(127.0.0.1:13306)/arseeding?charset=utf8mb4&parseTime=True&loc=Local
-port: :6080
-manifest: true
-noFee: false
+cuUrl: ""
+mysql: "root@tcp(127.0.0.1:3306)/arseed?charset=utf8mb4&parseTime=True&loc=Local"
+port: ":8080"
+manifest: false
+discoverPeers: false
 bundleInterval: 120
-boltDir: ./data
+boltDir: ./data/bolt
 s3KV:
-  useS3: true
+  useS3: false
   user4Ever: false
-  accKey: AKIAR63DMM2P4DGMWZU5
-  secretKey: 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
-  prefix: public-arseed
-  region: ap-southeast-1
-kafka:
-  start: true
-  uri: 34.220.174.25:9092
+  accKey: ""
+  secretKey: ""
+  prefix: arseed
+  region: us-east-1

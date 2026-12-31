@@ -1,19 +1,13 @@
 package arseeding
 
 import (
-	"fmt"
 	"github.com/everFinance/arseeding/schema"
-	"github.com/everFinance/go-everpay/account"
 	"github.com/everFinance/goar/types"
 	"github.com/everFinance/goar/utils"
-	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
-	"math"
-	"strings"
-	"time"
 )
 
-func (s *Arseeding) ProcessSubmitItem(item types.BundleItem, currency string, isNoFeeMode bool, apiKey string, isSort bool, size int64) (schema.Order, error) {
+func (s *Arseeding) ProcessSubmitItem(item types.BundleItem, apiKey string, isSort bool, size int64) (schema.Order, error) {
 	if err := utils.VerifyBundleItem(item); err != nil {
 		return schema.Order{}, err
 	}
@@ -31,34 +25,16 @@ func (s *Arseeding) ProcessSubmitItem(item types.BundleItem, currency string, is
 	if err != nil {
 		return schema.Order{}, err
 	}
-	_, accId, err := account.IDCheck(signerAddr)
-	if err != nil {
-		return schema.Order{}, err
-	}
 	order := schema.Order{
 		ItemId:        item.Id,
-		Signer:        accId,
+		Signer:        signerAddr,
+		PaymentStatus: schema.SuccPayment,
 		SignType:      item.SignatureType,
 		Size:          size,
 		ExpectedBlock: s.cache.GetInfo().Height + s.expectedRange,
 		OnChainStatus: schema.WaitOnChain,
-		ApiKey:        apiKey,
+		ApiKey:        uploadKeyID(apiKey),
 		Sort:          isSort,
-	}
-	// calc fee
-	respFee, err := s.CalcItemFee(currency, order.Size)
-	if err != nil {
-		return schema.Order{}, err
-	}
-	order.Decimals = respFee.Decimals
-	order.Fee = respFee.FinalFee
-	order.Currency = strings.ToUpper(currency)
-
-	if isNoFeeMode {
-		order.PaymentStatus = schema.SuccPayment
-	} else {
-		order.PaymentExpiredTime = time.Now().Unix() + s.paymentExpiredRange
-		order.PaymentStatus = schema.UnPayment
 	}
 
 	// insert to mysql
@@ -66,62 +42,6 @@ func (s *Arseeding) ProcessSubmitItem(item types.BundleItem, currency string, is
 		return schema.Order{}, err
 	}
 	return order, nil
-}
-
-func (s *Arseeding) CalcItemFee(currency string, itemSize int64) (*schema.RespFee, error) {
-	perFee := s.GetPerFee(currency)
-	if perFee == nil {
-		return nil, fmt.Errorf("not support currency: %s", currency)
-	}
-
-	count := int64(0)
-	if itemSize > 0 {
-		count = (itemSize-1)/types.MAX_CHUNK_SIZE + 1
-	}
-
-	chunkFees := decimal.NewFromInt(count).Mul(perFee.PerChunk)
-	finalFee := perFee.Base.Add(chunkFees)
-
-	return &schema.RespFee{
-		Currency: perFee.Currency,
-		Decimals: perFee.Decimals,
-		FinalFee: finalFee.String(),
-	}, nil
-}
-
-func (s *Arseeding) GetBundlePerFees() (map[string]schema.Fee, error) {
-	arPrice, err := s.wdb.GetArPrice()
-	if err != nil {
-		return nil, err
-	}
-	tps, err := s.wdb.GetPrices()
-	if err != nil {
-		return nil, err
-	}
-	arFee := s.cache.GetFee()
-	arFee.Base = arFee.Base + s.config.GetServeFee()         // add base arseeding service fee
-	arFee.PerChunk = arFee.PerChunk + s.config.GetServeFee() // add base arseeding service fee
-	res := make(map[string]schema.Fee)
-	for _, tp := range tps {
-		if tp.Price <= 0.0 {
-			continue
-		}
-
-		// fee = 1e(tpDecimals) * arPrice * arBaseFee / 1e(arDeciamls) / tpPrice
-		baseFee := decimal.NewFromFloat(math.Pow10(tp.Decimals)).Mul(decimal.NewFromFloat(arPrice)).Mul(decimal.NewFromInt(arFee.Base)).
-			Div(decimal.NewFromFloat(math.Pow10(12))).Div(decimal.NewFromFloat(tp.Price)).Round(0)
-
-		perChunkFee := decimal.NewFromFloat(math.Pow10(tp.Decimals)).Mul(decimal.NewFromFloat(arPrice)).Mul(decimal.NewFromInt(arFee.PerChunk)).
-			Div(decimal.NewFromFloat(math.Pow10(12))).Div(decimal.NewFromFloat(tp.Price)).Round(0)
-
-		res[strings.ToUpper(tp.Symbol)] = schema.Fee{
-			Currency: tp.Symbol,
-			Decimals: tp.Decimals,
-			Base:     baseFee,
-			PerChunk: perChunkFee,
-		}
-	}
-	return res, nil
 }
 
 func (s *Arseeding) ParseAndSaveBundleItems(arId string, data []byte) error {
