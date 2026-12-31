@@ -77,7 +77,7 @@ docker run --rm -p 127.0.0.1:8573:8080 \
 
 工作流会将 Git 标签写入二进制文件。发布 `2.0.0` 时，`GET /` 的 `Version` 字段和两个 CLI 入口的 `--version` 都会显示 `v2.0.0`，打包交易的 `App-Version` 标签为 `2.0.0`。本地构建默认显示 `dev`。如需验证指定版本，可先运行 `docker build --build-arg VERSION=v2.0.0-rc.1 -t arseeding:local .`，再运行 `docker run --rm arseeding:local --version`。
 
-请在运行时提供钱包。镜像中没有默认 S3 凭据，启用 `USE_S3=true` 时还需在运行时提供 `S3_ACC_KEY` 和 `S3_SECRET_KEY`。
+请在运行时提供钱包。S3 认证可选择 [ECS 任务角色或静态密钥](#s3-凭据与-ecs-任务角色)。
 
 ### 配置与存储
 
@@ -110,21 +110,41 @@ docker run --rm -p 127.0.0.1:8573:8080 \
 | `USE_SQLITE` | `false` | 默认用 `MYSQL` 指定的 DSN 连接 MySQL，开启后改用 SQLite |
 | `SQLITE_DIR` | `./data/sqlite` | SQLite 目录，数据库文件为 `seed.sqlite` |
 | `DB_DIR` | `./data/bolt` | BoltDB 目录，数据库文件为 `seed.db` |
+| `USE_S3` | `false` | 使用 S3 保存对象和任务 |
+| `S3_REGION` | `ap-northeast-1` | S3 桶所在区域 |
+| `S3_PREFIX` | `arseed` | 桶名前缀，迁移时沿用原值 |
+| `S3_ACC_KEY`、`S3_SECRET_KEY` | 未设置 | 可选的静态密钥对。两项都不设置时使用 AWS SDK 默认凭据链 |
 | `BUNDLE_INTERVAL` | `120` | 后台检查待打包订单的间隔，单位为秒 |
 | `DISCOVER_PEERS` | `false` | 加载缓存节点并发现更多 Arweave 节点，用于同步与广播 |
 | `MANIFEST` | `false` | 开启 Manifest 路由 |
 
 [服务初始化](arseeding.go) 会同时打开两类存储。MySQL 或 SQLite 保存订单、上链状态和配置。BoltDB 保存交易、分块、Item 和任务，可通过 `USE_S3`、`USE_ALIYUN` 或 `USE_MONGODB` 选择一种替代存储。部署时需持久化两类数据，并确保工作目录下的 `./tmpFile` 可写。
 
+主程序在 `9000` 端口提供 [Prometheus 指标](common/metric.go)（`/metrics`），在 HTTP 端口号前加 `1` 得到调试端口（默认 `http://127.0.0.1:18080/debug/charts/`）。请限制这些端口的访问范围。钱包放在仓库外，云服务凭据由部署环境注入，避免直接沿用源码或示例配置中的凭据。
+
+#### S3 凭据与 ECS 任务角色
+
+启用 `USE_S3=true` 后，服务按解析后的配置选择凭据。主程序读取 `S3_ACC_KEY` 和 `S3_SECRET_KEY` 或对应的命令行参数，YAML 入口使用 `s3KV.accKey` 和 `s3KV.secretKey`。
+
+- **两项均已设置** — 优先使用静态密钥，即使运行在 ECS 上也一样。S3 拒绝访问时不会切换身份重试。
+- **两项均未设置或为空字符串** — 使用 [AWS SDK 默认凭据链](https://docs.aws.amazon.com/sdk-for-go/v1/developer-guide/configuring-sdk.html)，由 SDK 获取并刷新 ECS 任务角色的临时凭据。标准 AWS 环境变量中的凭据和共享配置文件中的凭据可能优先于任务角色。
+- **只设置一项或某项仅含空白字符** — 服务在发起 S3 请求前停止启动并报错。
+
+部署到 **ECS 或 Fargate** 时，请使用包含此改动的镜像。已发布的 `2.0.0-rc.2` 仍需静态密钥。
+
+1. 在任务定义中将 [`taskRoleArn`](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html) 指向具有 S3 权限的任务角色。任务执行角色 `executionRoleArn` 负责拉取镜像、注入密钥等操作。
+2. 设置 `USE_S3=true`，沿用原来的 `S3_REGION` 和 `S3_PREFIX`。从容器环境变量和 Secrets 中移除两项静态密钥。不要额外注入 `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY`、`AWS_SESSION_TOKEN` 或挂载 AWS 凭据文件，以便 SDK 使用任务角色。
+3. 通过 ECS Secrets 单独注入 `KEY_JSON` 和 `MYSQL`。任务角色只改变 S3 认证方式。新任务接管同一队列前，先停止旧打包实例。
+
 启用 `USE_S3=true` 时，[S3 初始化逻辑](rawdb/s3.go) 会对 `S3_PREFIX` 对应的每个桶调用 [HeadBucket](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadBucket.html)，需要这些桶的 `s3:ListBucket` 权限。服务直接复用已有且可访问的桶，仅在返回“未找到”时调用 `CreateBucket`。如果所有桶均已存在，启动时无需 `s3:CreateBucket` 权限。遇到访问被拒绝、区域不匹配或网络错误时，服务会停止初始化。
 
-主程序在 `9000` 端口提供 [Prometheus 指标](common/metric.go)（`/metrics`），在 HTTP 端口号前加 `1` 得到调试端口（默认 `http://127.0.0.1:18080/debug/charts/`）。请限制这些端口的访问范围。钱包放在仓库外，云服务凭据由部署环境注入，避免直接沿用源码或示例配置中的凭据。
+请为服务所用桶内的对象授予 [S3 对象操作权限](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html)，包括 `s3:GetObject`、`s3:PutObject`、`s3:DeleteObject` 和 `s3:AbortMultipartUpload`。签名请求可能携带会话令牌，`S3_ENDPOINT` 只应指向可信服务。
 
 ### 从 v1.0.19 升级
 
 1. 先使用数据库副本、隔离的对象存储、测试钱包和测试节点演练。记录原打包钱包地址、几个历史 Item ID 和各状态订单数量，保留旧镜像用于回滚。避免两个实例同时处理同一批线上订单。
 2. 暂停写入并停止旧容器，备份 MySQL，保留钱包、S3 对象和待处理任务。沿用原来的 `MYSQL`、钱包、`S3_REGION` 和 `S3_PREFIX`。服务复用 v1.0.19 的十个桶和原有对象 Key，无需额外建桶或搬迁数据。
-3. 替换原启动命令中的镜像名。镜像名后的 `arseeding` 可以保留，也可以省略。下例沿用 v1.0.19 的启动方式和原有 `api_keys` 白名单。请通过安全渠道注入数据库连接串和云服务凭据，并按反向代理部署方式调整端口绑定地址。
+3. 替换原启动命令中的镜像名。镜像名后的 `arseeding` 可以保留，也可以省略。下例沿用 v1.0.19 的启动方式、静态 S3 密钥和原有 `api_keys` 白名单。使用角色认证时，去掉 `-e S3_ACC_KEY -e S3_SECRET_KEY`。请通过安全渠道注入其余配置，并按反向代理部署方式调整端口绑定地址。
 
    ```sh
    docker run -d --name arseeding -p 127.0.0.1:8080:8080 \
@@ -178,4 +198,4 @@ curl -fsS "$base/bundle/data?Content-Type=application/json" \
 
 - **HTTP 400，提示 `Wrong X-API-KEY`**　核对当前生效的密钥来源和反向代理是否转发请求头。缺少必填查询参数也会返回 400。
 - **启动时提示 `fetch fee failed`**　检查 Arweave 节点的 `/info`、`/price/0`、`/price/1` 和 `/tx_anchor`。这里的价格是 Arweave 网络费用。
-- **本地回归测试**　运行 `go test -run 'TestSelfHosted|TestLegacy|TestNativeUpload|TestSignedUpload|TestCreateS3Bucket|TestS3PendingPages|TestUploadKey|TestWallet' ./...`。其他集成测试可能访问真实服务并提交交易。
+- **本地回归测试**　运行 `go test -run 'TestSelfHosted|TestLegacy|TestNativeUpload|TestSignedUpload|TestCreateS3Bucket|TestS3Credentials|TestS3PendingPages|TestUploadKey|TestWallet' ./...`。其他集成测试可能访问真实服务并提交交易。
