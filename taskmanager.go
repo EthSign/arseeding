@@ -3,12 +3,13 @@ package arseeding
 import (
 	"errors"
 	"fmt"
-	"github.com/everFinance/arseeding/schema"
-	"github.com/everFinance/goar"
-	"github.com/everFinance/goar/types"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/everFinance/arseeding/schema"
+	"github.com/everFinance/goar"
+	"github.com/everFinance/goar/types"
 )
 
 type TaskManager struct {
@@ -188,7 +189,7 @@ func (m *TaskManager) BroadcastTxMeta(arId, taskType string, tx *types.Transacti
 	pNode := goar.NewTempConn()
 	pNode.SetTimeout(10 * time.Second)
 	for _, peer := range peers {
-		pNode.SetTempConnUrl("http://" + peer)
+		pNode.SetTempConnUrl(peer)
 		status, code, _ := pNode.SubmitTransaction(&types.Transaction{
 			Format:    tx.Format,
 			ID:        tx.ID,
@@ -224,7 +225,7 @@ func (m *TaskManager) BroadcastTxMeta(arId, taskType string, tx *types.Transacti
 func (m *TaskManager) BroadcastData(arId, taskType string, tx *types.Transaction, peers []string, txPosted bool) {
 	pNode := goar.NewTempConn()
 	for _, peer := range peers {
-		pNode.SetTempConnUrl("http://" + peer)
+		pNode.SetTempConnUrl(peer)
 		uploader, err := goar.CreateUploader(pNode, tx, nil)
 		if err != nil {
 			m.IncFailed(arId, taskType)

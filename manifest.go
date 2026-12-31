@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/everFinance/arseeding/argraphql"
-	"github.com/everFinance/goar"
-	"gopkg.in/h2non/gentleman.v2"
 	"io"
 	"net/http"
 	"os"
 	"strings"
+	"time"
+
+	"github.com/everFinance/arseeding/argraphql"
+	"gopkg.in/h2non/gentleman.v2"
 
 	"github.com/everFinance/arseeding/schema"
 	"github.com/everFinance/goar/types"
@@ -139,7 +140,7 @@ func parseBundleItem(binaryReader *os.File, itemBinary []byte) (item *types.Bund
 
 func syncManifestData(id string, s *Arseeding) (err error) {
 	//  get manifest  data
-	data, contentType, err := getRawById(id)
+	data, contentType, err := getRawById(s.arNode, id)
 	if err != nil {
 		return err
 	}
@@ -173,7 +174,7 @@ func syncManifestData(id string, s *Arseeding) (err error) {
 	}
 
 	// query itemIds from graphql
-	gq := argraphql.NewARGraphQL("https://arweave.net/graphql", http.Client{})
+	gq := argraphql.NewARGraphQL(strings.TrimRight(s.arNode, "/")+"/graphql", http.Client{Timeout: 60 * time.Second})
 
 	total := len(itemIds)
 
@@ -210,7 +211,7 @@ func syncManifestData(id string, s *Arseeding) (err error) {
 	}
 	log.Debug("syncManifestData bundleInItemsMap", "bundleInItemsMap", len(bundleInItemsMap), "L1Artxs", len(L1Artxs))
 	// get bundle item  form goar
-	c := goar.NewClient("https://arweave.net")
+	c := s.arCli
 	for bundleId, itemIdss := range bundleInItemsMap {
 		log.Debug("syncManifestData GetBundleItems", "bundleId", bundleId, "itemIds", len(itemIdss))
 		var items []*types.BundleItem
@@ -224,7 +225,7 @@ func syncManifestData(id string, s *Arseeding) (err error) {
 			}
 		} else {
 			log.Debug("nestBundle dataSize...", "size", dataSize)
-			items, err = getNestBundle(bundleId, itemIdss)
+			items, err = getNestBundle(s.arNode, bundleId, itemIdss)
 			if err != nil {
 				return errors.New("getNestBundle error:" + err.Error())
 			}
@@ -243,8 +244,7 @@ func syncManifestData(id string, s *Arseeding) (err error) {
 	return err
 }
 
-func getRawById(id string) (data []byte, contentType string, err error) {
-	var arGateway = "https://arweave.net"
+func getRawById(arGateway, id string) (data []byte, contentType string, err error) {
 	client := gentleman.New().URL(arGateway)
 
 	res, err := client.Get().AddPath(fmt.Sprintf("/raw/%s", id)).Send()
@@ -253,6 +253,7 @@ func getRawById(id string) (data []byte, contentType string, err error) {
 		return nil, "", err
 	}
 
+	defer res.Close()
 	if !res.Ok {
 		return nil, "", fmt.Errorf("get raw data statuscode: %d  id: %s", res.StatusCode, id)
 	}
@@ -263,8 +264,8 @@ func getRawById(id string) (data []byte, contentType string, err error) {
 	return
 }
 
-func getNestBundle(nestBundle string, itemIds []string) (items []*types.BundleItem, err error) {
-	data, _, err := getRawById(nestBundle)
+func getNestBundle(arGateway, nestBundle string, itemIds []string) (items []*types.BundleItem, err error) {
+	data, _, err := getRawById(arGateway, nestBundle)
 	if err != nil {
 		return nil, err
 	}
