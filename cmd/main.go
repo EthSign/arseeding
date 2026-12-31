@@ -47,8 +47,8 @@ func newApp() *cli.App {
 			&cli.IntFlag{Name: "bundle_interval", Value: 120, Usage: "bundle tx on chain time interval(seconds)", EnvVars: []string{"BUNDLE_INTERVAL"}},
 
 			&cli.BoolFlag{Name: "use_s3", Value: false, Usage: "run with s3 store", EnvVars: []string{"USE_S3"}},
-			&cli.StringFlag{Name: "s3_acc_key", Usage: "s3 access key", EnvVars: []string{"S3_ACC_KEY"}},
-			&cli.StringFlag{Name: "s3_secret_key", Usage: "s3 secret key", EnvVars: []string{"S3_SECRET_KEY"}},
+			&cli.StringFlag{Name: "s3_acc_key", Usage: "static S3 access key (omit both keys to use the AWS SDK credential chain)", EnvVars: []string{"S3_ACC_KEY"}},
+			&cli.StringFlag{Name: "s3_secret_key", Usage: "static S3 secret key (requires s3_acc_key)", EnvVars: []string{"S3_SECRET_KEY"}},
 			&cli.StringFlag{Name: "s3_prefix", Value: "arseed", Usage: "s3 bucket name prefix", EnvVars: []string{"S3_PREFIX"}},
 			&cli.StringFlag{Name: "s3_region", Value: "ap-northeast-1", Usage: "s3 bucket region", EnvVars: []string{"S3_REGION"}},
 			&cli.StringFlag{Name: "s3_endpoint", Value: "", Usage: "s3 bucket endpoint", EnvVars: []string{"S3_ENDPOINT"}},

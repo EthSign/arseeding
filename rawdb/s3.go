@@ -35,21 +35,31 @@ type S3DB struct {
 }
 
 func NewS3DB(accKey, secretKey, region, bktPrefix, endpoint string) (*S3DB, error) {
-	mySession := session.Must(session.NewSession())
-	cred := credentials.NewStaticCredentials(accKey, secretKey, "")
-	cfgs := aws.NewConfig().WithRegion(region).WithCredentials(cred)
+	cfg := aws.NewConfig().WithRegion(region)
+	// Leave credentials unset so the SDK can obtain and refresh ECS task credentials.
+	if accKey != "" || secretKey != "" {
+		if strings.TrimSpace(accKey) == "" || strings.TrimSpace(secretKey) == "" {
+			return nil, errors.New("S3_ACC_KEY and S3_SECRET_KEY must be provided together or both omitted")
+		}
+		cfg.WithCredentials(credentials.NewStaticCredentials(accKey, secretKey, ""))
+	}
+	sess, err := session.NewSession(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("initialize AWS session for S3: %w", err)
+	}
+
+	s3Config := aws.NewConfig()
 	if endpoint != "" {
-		cfgs.WithEndpoint(endpoint) // inject endpoint
+		s3Config.WithEndpoint(endpoint)
 		// if endpoint is an IP address, use path-style addressing.
 		if u, err := url.Parse(endpoint); err == nil {
 			if net.ParseIP(u.Hostname()) != nil {
-				cfgs.S3ForcePathStyle = aws.Bool(true)
+				s3Config.S3ForcePathStyle = aws.Bool(true)
 			}
 		}
 	}
-	s3Api := s3.New(mySession, cfgs)
-	err := createS3Bucket(s3Api, bktPrefix)
-	if err != nil {
+	s3Api := s3.New(sess, s3Config)
+	if err := createS3Bucket(s3Api, bktPrefix); err != nil {
 		return nil, err
 	}
 
